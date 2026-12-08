@@ -69,6 +69,9 @@ const modalOverlay = document.getElementById("modal-overlay");
 const modalTitle = document.getElementById("modal-title");
 const modalBody = document.getElementById("modal-body");
 const modalClose = document.getElementById("modal-close");
+const placeSearchInput = document.getElementById("place-search-input");
+const placeSearchResults = document.getElementById("place-search-results");
+const placeSearchClear = document.getElementById("place-search-clear");
 const toastContainer = document.getElementById("toast-container");
 const joystickWrap = document.getElementById("joystick-wrap");
 const joystickBase = document.getElementById("joystick-base");
@@ -2224,7 +2227,19 @@ document.addEventListener("fullscreenchange", () => {
 interactBtn.addEventListener("click", () => handleInteraction(nearTarget));
 
 // ===== קלט מקלדת ועכבר =====
+function isTypingInInput() {
+  const el = document.activeElement;
+  return el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA");
+}
+
 window.addEventListener("keydown", (e) => {
+  if (isTypingInInput()) {
+    if (e.key === "Escape") {
+      document.activeElement.blur();
+      if (placeSearchResults) placeSearchResults.classList.add("hidden");
+    }
+    return;
+  }
   keys[e.key.toLowerCase()] = true;
   keys[e.key] = true;
 
@@ -2484,6 +2499,151 @@ if (joystickMoveHandle && joystickWrap) {
   };
   joystickMoveHandle.addEventListener("pointerup", endRepo);
   joystickMoveHandle.addEventListener("pointercancel", endRepo);
+}
+
+// ===== חיפוש מקומות בעיר + ניווט וכניסה אוטומטית =====
+function getSearchablePlaces() {
+  const z = getCurrentZone();
+  const list = [];
+
+  for (const b of getVisibleBooths()) {
+    list.push({
+      id: "booth_" + b.id,
+      emoji: b.emoji,
+      title: b.signTitle,
+      subtitle: b.signSub,
+      typeLabel: b.isPortal ? "שער" : b.isSecretDoor ? "דלת סתרים" : "דוכן",
+      x: b.x + b.w / 2,
+      y: b.y + b.h + 18,
+      interactTarget: { isNpc: false, booth: b },
+      keywords: `${b.signTitle} ${b.signSub} ${b.id}`
+    });
+  }
+
+  for (const b of z.buildings || []) {
+    list.push({
+      id: "bld_" + b.name,
+      emoji: "🏢",
+      title: b.name,
+      subtitle: "כניסה לבניין",
+      typeLabel: "בניין",
+      x: b.x + b.w / 2,
+      y: b.y + b.h + 24,
+      interactTarget: { isBuilding: true, building: b },
+      keywords: `${b.name} בניין בית`
+    });
+  }
+
+  if (robotOutbreak.active) {
+    for (const r of robotOutbreak.robots) {
+      list.push({
+        id: "bot_" + r.id,
+        emoji: "🤖",
+        title: r.name,
+        subtitle: "קרב רובוט!",
+        typeLabel: "רובוט",
+        x: r.x,
+        y: r.y,
+        interactTarget: { isRobot: true, robot: r },
+        keywords: `${r.name} רובוט רובוטים קרב`
+      });
+    }
+  }
+
+  return list;
+}
+
+function goToSearchedPlace(place) {
+  if (!place) return;
+  SoundFX.click();
+  if (placeSearchInput) placeSearchInput.blur();
+  if (placeSearchResults) placeSearchResults.classList.add("hidden");
+
+  // מביא את השחקן ישירות אל פתח המקום, ממרכז את המסך, ונכנס אליו!
+  const z = getCurrentZone();
+  state.x = Math.max(40, Math.min(z.worldW - 40, place.x));
+  state.y = Math.max(60, Math.min(z.worldH - 40, place.y));
+  moveTarget = null;
+  updateCamera(true);
+  showToast(`🧭 מצאת את ${place.title}! נכנס...`);
+  setTimeout(() => {
+    if (!modalOpen) handleInteraction(place.interactTarget);
+  }, 180);
+}
+
+function renderPlaceSearchDropdown() {
+  if (!placeSearchInput || !placeSearchResults) return;
+  const q = placeSearchInput.value.trim().toLowerCase();
+  if (placeSearchClear) placeSearchClear.classList.toggle("hidden", q.length === 0);
+
+  const places = getSearchablePlaces();
+  const matches = q
+    ? places.filter((p) => p.keywords.toLowerCase().includes(q) || p.title.toLowerCase().includes(q))
+    : places.slice(0, 8);
+
+  if (matches.length === 0) {
+    placeSearchResults.innerHTML = `<div class="place-result-empty">לא נמצא מקום בשם "${placeSearchInput.value.trim()}" באזור הזה</div>`;
+  } else {
+    placeSearchResults.innerHTML = matches
+      .slice(0, 9)
+      .map(
+        (p, idx) => `
+          <button type="button" class="place-result-item" data-place-idx="${idx}">
+            <span class="place-result-main"><span>${p.emoji}</span><span>${p.title}</span></span>
+            <span class="place-result-sub">${p.typeLabel} ← היכנס</span>
+          </button>
+        `
+      )
+      .join("");
+
+    placeSearchResults.querySelectorAll("[data-place-idx]").forEach((btn) => {
+      btn.onmousedown = (ev) => {
+        ev.preventDefault();
+        const item = matches[Number(btn.getAttribute("data-place-idx"))];
+        goToSearchedPlace(item);
+      };
+    });
+  }
+
+  placeSearchResults.classList.remove("hidden");
+  return matches;
+}
+
+if (placeSearchInput) {
+  placeSearchInput.addEventListener("focus", () => {
+    clearAllKeys();
+    renderPlaceSearchDropdown();
+  });
+  placeSearchInput.addEventListener("input", () => {
+    renderPlaceSearchDropdown();
+  });
+  placeSearchInput.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const matches = renderPlaceSearchDropdown() || [];
+      if (matches.length > 0) {
+        goToSearchedPlace(matches[0]);
+      }
+    } else if (e.key === "Escape") {
+      placeSearchInput.blur();
+      if (placeSearchResults) placeSearchResults.classList.add("hidden");
+    }
+  });
+  placeSearchInput.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (placeSearchResults) placeSearchResults.classList.add("hidden");
+    }, 150);
+  });
+}
+
+if (placeSearchClear && placeSearchInput) {
+  placeSearchClear.addEventListener("click", () => {
+    placeSearchInput.value = "";
+    placeSearchClear.classList.add("hidden");
+    renderPlaceSearchDropdown();
+    placeSearchInput.focus();
+  });
 }
 
 window.addEventListener("resize", applySavedJoystickPosition);

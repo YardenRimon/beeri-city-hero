@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>גיבור העיר - הבסיס</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body>
   <div id="app">
@@ -71,8 +71,22 @@
         </div>
       </header>
 
-      <!-- Floating Top-Left Zone, Quest & Broadcasts -->
+      <!-- Floating Top-Left Zone, Search, Quest & Broadcasts -->
       <div id="top-left-overlay">
+        <div id="place-search-wrap">
+          <div class="place-search-box">
+            <span class="place-search-icon">🔍</span>
+            <input
+              id="place-search-input"
+              type="text"
+              placeholder="חפש מקום בעיר (דוכן, בניין, זירה, מכונאי...)"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button id="place-search-clear" class="hidden" type="button" title="נקה">✕</button>
+          </div>
+          <div id="place-search-results" class="hidden"></div>
+        </div>
         <div class="top-left-badges">
           <div id="zone-banner">השכונה השקטה</div>
           <div id="quest-hint">היכנס לשער השיגור הזוהר כדי להגיע לעיר!</div>
@@ -123,8 +137,8 @@
     <div id="toast-container"></div>
   </div>
 
-  <script src="data.js?v=5"></script>
-  <script src="sound.js?v=5"></script>
-  <script src="game.js?v=5"></script>
+  <script src="data.js?v=6"></script>
+  <script src="sound.js?v=6"></script>
+  <script src="game.js?v=6"></script>
 </body>
 </html>
