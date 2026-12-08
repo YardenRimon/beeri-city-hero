@@ -236,7 +236,7 @@ const ZONES = {
     worldW: 2400,
     worldH: 1600,
     spawnX: 1200,
-    spawnY: 800,
+    spawnY: 925,
     buildings: CITY_BUILDINGS,
     shelterZone: { x: 1935, y: 1295, w: 365, h: 250 },
     booths: [
@@ -339,15 +339,16 @@ const ZONES = {
       },
       {
         id: "secret_door",
-        x: 1135,
-        y: 105,
-        w: 130,
-        h: 72,
-        emoji: "🚪",
-        signTitle: "דלת סתרים",
-        signSub: "לעולם הבא!",
+        x: 1120,
+        y: 720,
+        w: 160,
+        h: 160,
+        emoji: "🌀",
+        signTitle: "כיכר השער — לעולם הבא!",
+        signSub: "לחץ למעבר לעיר העתיד (עולם 2)",
         color: "#f59e0b",
-        isSecretDoor: true,
+        isPortal: true,
+        isPlazaPortal: true,
         canClose: false
       }
     ]
@@ -358,21 +359,22 @@ const ZONES = {
     worldW: 2400,
     worldH: 1600,
     spawnX: 1200,
-    spawnY: 800,
+    spawnY: 925,
     buildings: WORLD2_BUILDINGS,
     shelterZone: { x: 1935, y: 1295, w: 365, h: 250 },
     booths: [
       {
         id: "back_to_world1",
-        x: 705,
-        y: 575,
-        w: 180,
-        h: 105,
+        x: 1120,
+        y: 720,
+        w: 160,
+        h: 160,
         emoji: "🌀",
-        signTitle: "שער חזרה",
+        signTitle: "כיכר השער — חזרה לעולם 1",
         signSub: "חזרה לעיר הגיבורים",
         color: "#06b6d4",
         isPortal: true,
+        isPlazaPortal: true,
         canClose: false
       },
       {
@@ -751,13 +753,11 @@ function updateHUD() {
       ? "🛡️ אתה מוגן אצל המכונאי הסודי! אפשר לחכות או לצאת להילחם ברובוטים!"
       : "🚨 רובוטים בעיר! לחץ על רובוט כדי להילחם בו, או רוץ למכונאי הסודי למחסה!";
   } else if (!state.style) {
-    questHint.textContent = "לך לדוכן אמנויות הלחימה ובחר סגנון: ג'ודו, קפוארה או נינג'ה!";
-  } else if (state.zone === "city" && !isSecretDoorUnlocked()) {
-    questHint.textContent = `התקדם בעיר! ניצחונות לפתיחת דלת הסתרים לעולם הבא: ${state.wins} / 3`;
+    questHint.textContent = "לך לדוכן אמנויות הלחימה ובחר סגנון, או עבר דרך שער הכיכר לעולם הבא!";
   } else if (state.zone === "city" && !state.world2Visited) {
-    questHint.textContent = "🚪 דלת הסתרים נפתחה בצפון השדרה המרכזית! עבר בה לעולם הבא!";
+    questHint.textContent = "🌀 הכיכר באמצע העיר היא שער המעבר לעולם הבא — היכנס אליה כשתרצה!";
   } else {
-    questHint.textContent = "סייר בעיר הגדולה, הילחם בשחקנים וברובוטים, ובדוק את המיני-מפה!";
+    questHint.textContent = "סייר בעיר הגדולה, שדרג פעלולים, היכנס לבניינים או עבר דרך שער הכיכר!";
   }
 
   // כפתור משדר השיבוש למכונאי סודי בזמן התפרצות
@@ -1022,10 +1022,8 @@ function handleInteraction(target) {
       beginTeleport("city", "השתגרת לעיר הגיבורים! בחר סגנון לחימה או הירשם לתחרויות!");
       break;
     case "secret_door":
-      if (isSecretDoorUnlocked()) {
-        state.world2Visited = true;
-        beginTeleport("world2", "🌟 עברת בדלת הסתרים אל העולם הבא — עיר העתיד!");
-      }
+      state.world2Visited = true;
+      beginTeleport("world2", "🌟 עברת דרך שער הכיכר המרכזית אל העולם הבא — עיר העתיד!");
       break;
     case "back_to_world1":
       beginTeleport("city", "חזרת לעיר הגיבורים!");
@@ -3210,22 +3208,21 @@ function drawBackground() {
     }
   }
 
-  // כיכר מרכזית גדולה ומרשימה
-  ctx.fillStyle = isW2 ? "rgba(56, 189, 248, 0.16)" : "rgba(148, 163, 184, 0.2)";
+  // כיכר מרכזית גדולה — שער המעבר לעולם הבא!
+  const plazaPulse = 6 * Math.sin(animTime * 4);
+  ctx.fillStyle = isW2 ? "rgba(56, 189, 248, 0.22)" : "rgba(245, 158, 11, 0.22)";
   ctx.beginPath();
-  ctx.arc(1200, 800, 96, 0, Math.PI * 2);
+  ctx.arc(1200, 800, 102 + plazaPulse * 0.5, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = isW2 ? "#38bdf8" : "rgba(250, 204, 21, 0.55)";
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = isW2 ? "#38bdf8" : "#facc15";
+  ctx.lineWidth = 4.5;
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
-  drawRoundedRect(1200 - 95, 784, 190, 32, 10);
-  ctx.fill();
-  ctx.fillStyle = isW2 ? "#7dd3fc" : "#fef08a";
-  ctx.font = "bold 15px Segoe UI";
-  ctx.textAlign = "center";
-  ctx.fillText(isW2 ? "כיכר עיר העתיד" : "כיכר עיר הגיבורים", 1200, 805);
+  ctx.strokeStyle = isW2 ? "rgba(168, 85, 247, 0.7)" : "rgba(56, 189, 248, 0.7)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(1200, 800, 74 - plazaPulse * 0.5, 0, Math.PI * 2);
+  ctx.stroke();
 
   // סמטת המכונאי הסודי + שדה הגנה זוהר נגד רובוטים!
   if (z.shelterZone) {
@@ -3284,18 +3281,37 @@ function drawBooths() {
     const isClosed = robotOutbreak.active && b.canClose;
 
     if (b.isPortal) {
-      // שער שיגור מסתובב
+      // שער שיגור מסתובב (כולל שער הכיכר המרכזית לעולם הבא!)
       const cx = b.x + b.w / 2;
       const cy = b.y + b.h / 2;
+      const baseR = b.isPlazaPortal ? 26 : 18;
       for (let i = 3; i >= 1; i--) {
         ctx.beginPath();
-        ctx.arc(cx, cy, 18 + i * 13 + Math.sin(animTime * 4 + i) * 3, 0, Math.PI * 2);
-        ctx.fillStyle = i === 1 ? "#ecfeff" : i === 2 ? "rgba(56,189,248,0.5)" : "rgba(168,85,247,0.3)";
+        ctx.arc(cx, cy, baseR + i * 14 + Math.sin(animTime * 4 + i) * 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = b.isPlazaPortal
+          ? i === 1
+            ? "#fef9c3"
+            : i === 2
+            ? "rgba(245,158,11,0.55)"
+            : "rgba(168,85,247,0.38)"
+          : i === 1
+          ? "#ecfeff"
+          : i === 2
+          ? "rgba(56,189,248,0.5)"
+          : "rgba(168,85,247,0.3)";
         ctx.fill();
       }
-      ctx.font = "34px Segoe UI";
+      ctx.font = b.isPlazaPortal ? "40px Segoe UI" : "34px Segoe UI";
       ctx.textAlign = "center";
-      ctx.fillText(b.emoji, cx, cy + 12);
+      ctx.fillText(b.emoji, cx, cy + 14);
+      if (b.isPlazaPortal) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+        drawRoundedRect(cx - 88, cy + 44, 176, 22, 8);
+        ctx.fill();
+        ctx.fillStyle = "#fde047";
+        ctx.font = "bold 11px Segoe UI";
+        ctx.fillText(b.signSub, cx, cy + 59);
+      }
     } else if (b.isSecretDoor) {
       // דלת סתרים זוהרת לעולם הבא! (ללא shadowBlur כבד לביצועים חלקים)
       ctx.fillStyle = "rgba(250, 204, 21, 0.28)";
