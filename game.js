@@ -2809,7 +2809,7 @@ function drawBackground() {
 function drawBooths() {
   const booths = getVisibleBooths();
   for (const b of booths) {
-    const isNear = nearTarget && !nearTarget.isNpc && nearTarget.booth.id === b.id;
+    const isNear = nearTarget && nearTarget.booth && nearTarget.booth.id === b.id;
     const isClosed = robotOutbreak.active && b.canClose;
 
     if (b.isPortal) {
