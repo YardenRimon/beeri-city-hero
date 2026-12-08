@@ -363,21 +363,54 @@ body {
 
 #robot-alert {
   position: absolute;
-  top: 118px;
+  top: 122px;
   left: 50%;
   transform: translateX(-50%);
-  background: rgba(185, 28, 28, 0.94);
+  background: rgba(153, 27, 27, 0.94);
   border: 2px solid #fca5a5;
   border-radius: 999px;
-  padding: 7px 16px;
-  font-size: 14px;
+  padding: 6px 14px;
+  font-size: 13px;
   font-weight: 900;
   color: #fff;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
   box-shadow: 0 8px 25px rgba(220, 38, 38, 0.55);
   z-index: 35;
+}
+
+.robot-fight-btn {
+  background: linear-gradient(135deg, #f97316, #dc2626);
+  color: #fff;
+  border: 1px solid #fed7aa;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.robot-fight-btn:hover {
+  filter: brightness(1.15);
+}
+
+.shelter-btn {
+  background: linear-gradient(135deg, #7c3aed, #2563eb);
+  color: #fff;
+  border: 1px solid #ddd6fe;
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.shelter-btn:hover {
+  filter: brightness(1.15);
 }
 
 .emp-btn {
@@ -456,6 +489,11 @@ body {
   #controls-bar {
     font-size: 10px;
     padding: 3px 10px;
+  }
+  #interact-btn {
+    bottom: 112px;
+    font-size: 14px;
+    padding: 8px 16px;
   }
 }
 

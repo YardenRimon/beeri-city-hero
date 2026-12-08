@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>גיבור העיר - הבסיס</title>
-  <link rel="stylesheet" href="style.css?v=2" />
+  <link rel="stylesheet" href="style.css?v=3" />
 </head>
 <body>
   <div id="app">
@@ -85,8 +85,10 @@
 
       <!-- Robot Outbreak Alert Overlay -->
       <div id="robot-alert" class="hidden">
-        🚨 התפרצות רובוטים! החנויות נסגרו — התחמק מהם! <span id="robot-timer">14</span> שנ'
-        <button id="btn-emp" class="emp-btn hidden">⚡ הפעל משדר שיבוש!</button>
+        <span>🚨 רובוטים בעיר! (<span id="robot-timer">20</span> שנ')</span>
+        <button id="btn-fight-robot" class="robot-fight-btn">⚔️ הילחם ברובוט!</button>
+        <button id="btn-shelter-run" class="shelter-btn">🛡️ למכונאי הסודי (מוגן)</button>
+        <button id="btn-emp" class="emp-btn hidden">⚡ משדר שיבוש!</button>
       </div>
 
       <!-- Interaction Prompt -->
@@ -113,8 +115,8 @@
     <div id="toast-container"></div>
   </div>
 
-  <script src="data.js?v=2"></script>
-  <script src="sound.js?v=2"></script>
-  <script src="game.js?v=2"></script>
+  <script src="data.js?v=3"></script>
+  <script src="sound.js?v=3"></script>
+  <script src="game.js?v=3"></script>
 </body>
 </html>

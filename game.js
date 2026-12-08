@@ -12,8 +12,8 @@ const CANVAS_H = 580;
 function createInitialState() {
   return {
     zone: "starter", // "starter" | "city" | "world2"
-    x: 190,
-    y: 310,
+    x: 220,
+    y: 460,
     facing: 1,
     hp: 4,
     maxHp: 4,
@@ -34,6 +34,7 @@ function createInitialState() {
     survivedOutbreaks: 0,
     secretDoorNotified: false,
     world2Visited: false,
+    bigCityMigrated: true,
     rumorsLog: [CITY_RUMORS[1].text, CITY_RUMORS[0].text]
   };
 }
@@ -61,6 +62,8 @@ const broadcastTag = document.getElementById("broadcast-tag");
 const broadcastText = document.getElementById("broadcast-text");
 const robotAlert = document.getElementById("robot-alert");
 const robotTimerEl = document.getElementById("robot-timer");
+const btnFightRobot = document.getElementById("btn-fight-robot");
+const btnShelterRun = document.getElementById("btn-shelter-run");
 const btnEmp = document.getElementById("btn-emp");
 const modalOverlay = document.getElementById("modal-overlay");
 const modalTitle = document.getElementById("modal-title");
@@ -73,11 +76,24 @@ const keys = {};
 let moveTarget = null;
 let modalOpen = false;
 let modalLocked = false;
+let inSecretMechanicModal = false;
+let activeBattleToken = 0;
 let animTime = 0;
 let teleportEffect = 0;
 let teleportTargetZone = null;
 let nearTarget = null;
 let activeMinigameCleanup = null;
+let buildingCooldowns = {};
+let saveDebounceTimer = null;
+let playerMoving = false;
+
+function clearAllKeys() {
+  for (const k of Object.keys(keys)) keys[k] = false;
+}
+window.addEventListener("blur", clearAllKeys);
+
+// מצלמה שעוקבת בצורה חלקה אחרי השחקן ברחבי העיר הגדולה
+const camera = { x: 0, y: 0, initialized: false };
 
 // התפרצות רובוטים
 let robotOutbreak = {
@@ -115,17 +131,61 @@ try {
 } catch (e) {}
 let mpBroadcastTimer = 0;
 
-// דוכנים ומבנים בכל אזור (עם שלטים מלאים בעברית!)
+// בניינים אמיתיים, רחובות ודוכנים בעיר גדולה עם מצלמה שזזה איתך!
+const CITY_BUILDINGS = [
+  { x: 110, y: 70, w: 320, h: 155, color: "#334155", roof: "#475569", accent: "#38bdf8", name: "מגדל העיר הצפוני", windows: 5 },
+  { x: 710, y: 70, w: 330, h: 155, color: "#1e3a5f", roof: "#2b4c7e", accent: "#60a5fa", name: "בניין המשרדים", windows: 5 },
+  { x: 1360, y: 70, w: 320, h: 155, color: "#3b2f5e", roof: "#524182", accent: "#c084fc", name: "קניון הגיבורים", windows: 5 },
+  { x: 1940, y: 70, w: 330, h: 155, color: "#2d3b4e", roof: "#40526b", accent: "#facc15", name: "מגדל השעון", windows: 5 },
+
+  { x: 110, y: 455, w: 340, h: 210, color: "#3f2e2b", roof: "#5c433e", accent: "#fb923c", name: "קפה השדרה", windows: 4 },
+  { x: 1940, y: 455, w: 340, h: 210, color: "#1f3d3b", roof: "#2d5754", accent: "#34d399", name: "מרכז הספורט", windows: 4 },
+
+  { x: 110, y: 940, w: 340, h: 195, color: "#2e364f", roof: "#434e70", accent: "#818cf8", name: "מוזיאון העיר", windows: 4 },
+  { x: 1940, y: 940, w: 340, h: 185, color: "#3b2640", roof: "#523559", accent: "#f472b6", name: "מגדל התקשורת", windows: 4 },
+
+  { x: 110, y: 1355, w: 340, h: 175, color: "#2c3e50", roof: "#3e556b", accent: "#38bdf8", name: "בניין מגורים", windows: 5 },
+  { x: 710, y: 1355, w: 340, h: 175, color: "#1e3a4c", roof: "#2a5169", accent: "#22d3ee", name: "בית החולים העירוני", windows: 5 },
+  { x: 1360, y: 1355, w: 330, h: 175, color: "#3b3525", roof: "#574e36", accent: "#facc15", name: "בנק העיר", windows: 5 }
+];
+
+const WORLD2_BUILDINGS = [
+  { x: 110, y: 70, w: 320, h: 155, color: "#1e1b4b", roof: "#312e81", accent: "#22d3ee", name: "מגדל הניאון", windows: 5 },
+  { x: 710, y: 70, w: 330, h: 155, color: "#172554", roof: "#1e3a8a", accent: "#38bdf8", name: "מעבדת העתיד", windows: 5 },
+  { x: 1360, y: 70, w: 320, h: 155, color: "#3b0764", roof: "#581c87", accent: "#e879f9", name: "תחנת החלל", windows: 5 },
+  { x: 1940, y: 70, w: 330, h: 155, color: "#0f2942", roof: "#164e63", accent: "#67e8f9", name: "מגדל הלייזר", windows: 5 },
+
+  { x: 110, y: 455, w: 340, h: 210, color: "#1e1b4b", roof: "#3730a3", accent: "#818cf8", name: "מרכז הרובוטיקה", windows: 4 },
+  { x: 1940, y: 455, w: 340, h: 210, color: "#134e4a", roof: "#115e59", accent: "#2dd4bf", name: "אקדמיית הסייבר", windows: 4 },
+
+  { x: 110, y: 940, w: 340, h: 195, color: "#2e1065", roof: "#4c1d95", accent: "#c084fc", name: "מגדל הקוונטים", windows: 4 },
+  { x: 1940, y: 940, w: 340, h: 185, color: "#1e293b", roof: "#334155", accent: "#38bdf8", name: "בניין המשדרים", windows: 4 },
+
+  { x: 110, y: 1355, w: 340, h: 175, color: "#172554", roof: "#1d4ed8", accent: "#60a5fa", name: "מגורי העתיד", windows: 5 },
+  { x: 710, y: 1355, w: 340, h: 175, color: "#083344", roof: "#155e75", accent: "#22d3ee", name: "מרפאת הסייבר", windows: 5 },
+  { x: 1360, y: 1355, w: 330, h: 175, color: "#3b0764", roof: "#6b21a8", accent: "#f0abfc", name: "כספת הכוכבים", windows: 5 }
+];
+
 const ZONES = {
   starter: {
     name: "השכונה השקטה",
+    worldW: 1500,
+    worldH: 900,
+    spawnX: 220,
+    spawnY: 460,
+    buildings: [
+      { x: 120, y: 120, w: 220, h: 145, color: "#b45309", roof: "#7c2d12", accent: "#fde047", name: "הבית שלך", windows: 3 },
+      { x: 430, y: 120, w: 220, h: 145, color: "#1d4ed8", roof: "#1e3a8a", accent: "#93c5fd", name: "בית השכן", windows: 3 },
+      { x: 740, y: 120, w: 220, h: 145, color: "#0f766e", roof: "#134e4a", accent: "#5eead4", name: "חנות המכולת", windows: 3 },
+      { x: 240, y: 615, w: 240, h: 145, color: "#7e22ce", roof: "#581c87", accent: "#e9d5ff", name: "מתנ״ס השכונה", windows: 4 }
+    ],
     booths: [
       {
         id: "teleport_to_city",
-        x: 700,
-        y: 235,
-        w: 150,
-        h: 120,
+        x: 1180,
+        y: 395,
+        w: 165,
+        h: 130,
         emoji: "🌀",
         signTitle: "שער שיגור",
         signSub: "מעבר לעיר הגיבורים",
@@ -138,13 +198,19 @@ const ZONES = {
 
   city: {
     name: "עיר הגיבורים (עולם 1)",
+    worldW: 2400,
+    worldH: 1600,
+    spawnX: 1200,
+    spawnY: 800,
+    buildings: CITY_BUILDINGS,
+    shelterZone: { x: 1935, y: 1295, w: 365, h: 250 },
     booths: [
       {
         id: "dojo",
-        x: 75,
-        y: 78,
-        w: 175,
-        h: 102,
+        x: 820,
+        y: 590,
+        w: 185,
+        h: 105,
         emoji: "🥋",
         signTitle: "דוכן אמנויות לחימה",
         signSub: "בחירת סגנון ומהלכים",
@@ -152,11 +218,23 @@ const ZONES = {
         canClose: true
       },
       {
+        id: "broadcast_board",
+        x: 1320,
+        y: 590,
+        w: 175,
+        h: 105,
+        emoji: "📡",
+        signTitle: "לוח משדרים ושמועות",
+        signSub: "חדשות העיר ורמזים",
+        color: "#0284c7",
+        canClose: false
+      },
+      {
         id: "gear_shop",
-        x: 295,
-        y: 78,
-        w: 185,
-        h: 102,
+        x: 705,
+        y: 425,
+        w: 195,
+        h: 105,
         emoji: "⚔️",
         signTitle: "דוכן נשקים ותלבושות",
         signSub: "חרבות יסודות, גרזן ותלבושות",
@@ -165,10 +243,10 @@ const ZONES = {
       },
       {
         id: "training",
-        x: 525,
-        y: 78,
-        w: 175,
-        h: 102,
+        x: 1525,
+        y: 425,
+        w: 185,
+        h: 105,
         emoji: "💪",
         signTitle: "דוכן אימונים ושדרוגים",
         signSub: "שדרוג חיים, סיבולת וריפוי",
@@ -176,23 +254,11 @@ const ZONES = {
         canClose: true
       },
       {
-        id: "broadcast_board",
-        x: 745,
-        y: 78,
-        w: 160,
-        h: 102,
-        emoji: "📡",
-        signTitle: "לוח משדרים ושמועות",
-        signSub: "חדשות העיר ורמזים",
-        color: "#0284c7",
-        canClose: false
-      },
-      {
         id: "dance_comp",
-        x: 95,
-        y: 418,
-        w: 185,
-        h: 102,
+        x: 705,
+        y: 940,
+        w: 190,
+        h: 105,
         emoji: "💃",
         signTitle: "במת תחרות ריקודים",
         signSub: "מקום ראשון: 100 ₪!",
@@ -201,10 +267,10 @@ const ZONES = {
       },
       {
         id: "trivia_comp",
-        x: 335,
-        y: 418,
-        w: 185,
-        h: 102,
+        x: 925,
+        y: 1050,
+        w: 180,
+        h: 105,
         emoji: "🧠",
         signTitle: "במת תחרות חוכמה",
         signSub: "חידון פרסים ודירוג",
@@ -213,10 +279,10 @@ const ZONES = {
       },
       {
         id: "arena",
-        x: 575,
-        y: 418,
-        w: 185,
-        h: 102,
+        x: 1430,
+        y: 970,
+        w: 220,
+        h: 108,
         emoji: "🏟️",
         signTitle: "זירת הקרבות",
         signSub: "קרבות נגד לוחמי העיר",
@@ -225,23 +291,23 @@ const ZONES = {
       },
       {
         id: "secret_mechanic",
-        x: 825,
-        y: 448,
-        w: 112,
-        h: 92,
+        x: 2045,
+        y: 1375,
+        w: 155,
+        h: 105,
         emoji: "🔧",
-        signTitle: "מכונאי סודי",
-        signSub: "שדרוגים נסתרים",
-        color: "#6b21a8",
+        signTitle: "מכונאי סודי 🛡️",
+        signSub: "שדרוגים ומחסה מרובוטים!",
+        color: "#7c3aed",
         isSecret: true,
         canClose: false
       },
       {
         id: "secret_door",
-        x: 425,
-        y: 12,
-        w: 115,
-        h: 54,
+        x: 1135,
+        y: 105,
+        w: 130,
+        h: 72,
         emoji: "🚪",
         signTitle: "דלת סתרים",
         signSub: "לעולם הבא!",
@@ -254,13 +320,19 @@ const ZONES = {
 
   world2: {
     name: "עיר העתיד (העולם הבא!)",
+    worldW: 2400,
+    worldH: 1600,
+    spawnX: 1200,
+    spawnY: 800,
+    buildings: WORLD2_BUILDINGS,
+    shelterZone: { x: 1935, y: 1295, w: 365, h: 250 },
     booths: [
       {
         id: "back_to_world1",
-        x: 78,
-        y: 78,
-        w: 170,
-        h: 98,
+        x: 705,
+        y: 575,
+        w: 180,
+        h: 105,
         emoji: "🌀",
         signTitle: "שער חזרה",
         signSub: "חזרה לעיר הגיבורים",
@@ -269,11 +341,23 @@ const ZONES = {
         canClose: false
       },
       {
+        id: "dojo",
+        x: 920,
+        y: 575,
+        w: 175,
+        h: 105,
+        emoji: "🥋",
+        signTitle: "דוג'ו העל",
+        signSub: "מהלכים מתקדמים",
+        color: "#2563eb",
+        canClose: true
+      },
+      {
         id: "gear_shop",
-        x: 300,
-        y: 78,
-        w: 190,
-        h: 98,
+        x: 1315,
+        y: 575,
+        w: 195,
+        h: 105,
         emoji: "⚔️",
         signTitle: "דוכן נשקים ותלבושות",
         signSub: "חרבות אש/קרח/מים/לבה",
@@ -282,10 +366,10 @@ const ZONES = {
       },
       {
         id: "training",
-        x: 535,
-        y: 78,
-        w: 180,
-        h: 98,
+        x: 1540,
+        y: 575,
+        w: 185,
+        h: 105,
         emoji: "💪",
         signTitle: "מרכז שדרוג עתידני",
         signSub: "שדרוג חיים וסיבולת",
@@ -293,23 +377,11 @@ const ZONES = {
         canClose: true
       },
       {
-        id: "dojo",
-        x: 755,
-        y: 78,
-        w: 165,
-        h: 98,
-        emoji: "🥋",
-        signTitle: "דוג'ו העל",
-        signSub: "מהלכים מתקדמים",
-        color: "#2563eb",
-        canClose: true
-      },
-      {
         id: "arena",
-        x: 205,
-        y: 422,
-        w: 215,
-        h: 102,
+        x: 1345,
+        y: 930,
+        w: 230,
+        h: 108,
         emoji: "👑",
         signTitle: "זירת האלופים (עולם 2)",
         signSub: "קרבות בוס ופרסי ענק",
@@ -318,10 +390,10 @@ const ZONES = {
       },
       {
         id: "dance_comp",
-        x: 475,
-        y: 422,
-        w: 195,
-        h: 102,
+        x: 720,
+        y: 930,
+        w: 205,
+        h: 105,
         emoji: "💃",
         signTitle: "במת ריקוד עתידנית",
         signSub: "מקום ראשון: 100 ₪!",
@@ -330,13 +402,13 @@ const ZONES = {
       },
       {
         id: "secret_mechanic",
-        x: 822,
-        y: 446,
-        w: 115,
-        h: 92,
+        x: 2045,
+        y: 1375,
+        w: 155,
+        h: 105,
         emoji: "🔧",
-        signTitle: "מכונאי סודי בכיר",
-        signSub: "שדרוגים נדירים",
+        signTitle: "מכונאי סודי בכיר 🛡️",
+        signSub: "שדרוגים ומחסה מרובוטים!",
         color: "#7e22ce",
         isSecret: true,
         canClose: false
@@ -344,6 +416,21 @@ const ZONES = {
     ]
   }
 };
+
+function getCurrentZone() {
+  return ZONES[state.zone] || ZONES.city;
+}
+
+function isPointInShelter(x, y) {
+  const z = getCurrentZone();
+  if (!z.shelterZone) return false;
+  const s = z.shelterZone;
+  return x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h;
+}
+
+function isPlayerProtectedFromRobots() {
+  return inSecretMechanicModal || isPointInShelter(state.x, state.y);
+}
 
 // יצירת המון תושבים ברחוב שניתן לדבר איתם או להזמין אותם לקרב!
 function spawnStreetPeople(zoneName) {
@@ -353,15 +440,15 @@ function spawnStreetPeople(zoneName) {
         id: "neighbor_1",
         name: "שכן ידידותי",
         emoji: "🙂",
-        x: 360,
-        y: 250,
-        vx: 0.35,
+        x: 560,
+        y: 430,
+        vx: 0.55,
         vy: 0,
-        minX: 280,
-        maxX: 460,
+        minX: 380,
+        maxX: 980,
         color: "#38bdf8",
         fighter: false,
-        quote: "היי! היכנס לשער השיגור מימין כדי להגיע לעיר הגיבורים!"
+        quote: "היי! לך לאורך הרחוב אל שער השיגור מימין כדי להגיע לעיר הגיבורים הגדולה!"
       }
     ];
     return;
@@ -371,39 +458,41 @@ function spawnStreetPeople(zoneName) {
   // רוב הדמויות ברחוב הן שחקנים מחוברים (ועוד מעט מאוד תושבים שאינם שחקנים!)
   const templates = isW2
     ? [
-        { name: "שחקן: ליאור_77", emoji: "🥷", hp: 110, reward: 105, dmg: 1, color: "#a855f7", fighter: true, isPlayer: true },
-        { name: "שחקן: אופק_פרו", emoji: "🥋", hp: 120, reward: 115, dmg: 1, color: "#38bdf8", fighter: true, isPlayer: true },
-        { name: "שחקן: שירה_X", emoji: "🤸", hp: 95, reward: 90, dmg: 1, color: "#facc15", fighter: true, isPlayer: true },
-        { name: "שחקן: אלון_99", emoji: "🥷", hp: 105, reward: 100, dmg: 1, color: "#22d3ee", fighter: true, isPlayer: true },
-        { name: "שחקן: מאסטר_רום", emoji: "🦾", hp: 140, reward: 145, dmg: 2, color: "#f97316", fighter: true, isPlayer: true },
-        { name: "תושב עיר (לא שחקן)", emoji: "🙂", hp: 55, reward: 45, dmg: 1, color: "#94a3b8", fighter: true, isPlayer: false }
+        { name: "שחקן: ליאור_77", emoji: "🥷", hp: 110, reward: 105, dmg: 1, color: "#a855f7", fighter: true, isPlayer: true, laneY: 765 },
+        { name: "שחקן: אופק_פרו", emoji: "🥋", hp: 120, reward: 115, dmg: 1, color: "#38bdf8", fighter: true, isPlayer: true, laneY: 835 },
+        { name: "שחקן: שירה_X", emoji: "🤸", hp: 95, reward: 90, dmg: 1, color: "#facc15", fighter: true, isPlayer: true, laneY: 325 },
+        { name: "שחקן: אלון_99", emoji: "🥷", hp: 105, reward: 100, dmg: 1, color: "#22d3ee", fighter: true, isPlayer: true, laneY: 1245 },
+        { name: "שחקן: מאסטר_רום", emoji: "🦾", hp: 140, reward: 145, dmg: 2, color: "#f97316", fighter: true, isPlayer: true, laneY: 800 },
+        { name: "שחקן: נועה_ניאון", emoji: "⚡", hp: 115, reward: 110, dmg: 1, color: "#f472b6", fighter: true, isPlayer: true, laneY: 345 },
+        { name: "תושב עיר (לא שחקן)", emoji: "🙂", hp: 55, reward: 45, dmg: 1, color: "#94a3b8", fighter: true, isPlayer: false, laneY: 1220 }
       ]
     : [
-        { name: "שחקן: אדם_10", emoji: "🥋", hp: 55, reward: 45, dmg: 1, color: "#38bdf8", fighter: true, isPlayer: true },
-        { name: "שחקן: דנה_ריקוד", emoji: "🤸", hp: 50, reward: 42, dmg: 1, color: "#f472b6", fighter: true, isPlayer: true },
-        { name: "שחקן: רועי_נינג'ה", emoji: "🥷", hp: 65, reward: 58, dmg: 1, color: "#a855f7", fighter: true, isPlayer: true },
-        { name: "שחקן: תומר_ג'ודו", emoji: "🥋", hp: 72, reward: 65, dmg: 1, color: "#e2e8f0", fighter: true, isPlayer: true },
-        { name: "שחקן: עידו_קפוארה", emoji: "🤸", hp: 68, reward: 60, dmg: 1, color: "#facc15", fighter: true, isPlayer: true },
-        { name: "שחקן: יעל_כוכב", emoji: "🥷", hp: 60, reward: 52, dmg: 1, color: "#2dd4bf", fighter: true, isPlayer: true },
-        { name: "שחקן: נועם_גיבור", emoji: "🥊", hp: 48, reward: 40, dmg: 1, color: "#fb923c", fighter: true, isPlayer: true },
-        { name: "תושב עיר (לא שחקן)", emoji: "🙂", hp: 38, reward: 30, dmg: 1, color: "#94a3b8", fighter: true, isPlayer: false },
-        { name: "תושבת עיר (לא שחקן)", emoji: "🧢", hp: 40, reward: 32, dmg: 1, color: "#64748b", fighter: true, isPlayer: false }
+        { name: "שחקן: אדם_10", emoji: "🥋", hp: 55, reward: 45, dmg: 1, color: "#38bdf8", fighter: true, isPlayer: true, laneY: 755 },
+        { name: "שחקן: דנה_ריקוד", emoji: "🤸", hp: 50, reward: 42, dmg: 1, color: "#f472b6", fighter: true, isPlayer: true, laneY: 840 },
+        { name: "שחקן: רועי_נינג'ה", emoji: "🥷", hp: 65, reward: 58, dmg: 1, color: "#a855f7", fighter: true, isPlayer: true, laneY: 795 },
+        { name: "שחקן: תומר_ג'ודו", emoji: "🥋", hp: 72, reward: 65, dmg: 1, color: "#e2e8f0", fighter: true, isPlayer: true, laneY: 315 },
+        { name: "שחקן: עידו_קפוארה", emoji: "🤸", hp: 68, reward: 60, dmg: 1, color: "#facc15", fighter: true, isPlayer: true, laneY: 1235 },
+        { name: "שחקן: יעל_כוכב", emoji: "🥷", hp: 60, reward: 52, dmg: 1, color: "#2dd4bf", fighter: true, isPlayer: true, laneY: 775 },
+        { name: "שחקן: נועם_גיבור", emoji: "🥊", hp: 48, reward: 40, dmg: 1, color: "#fb923c", fighter: true, isPlayer: true, laneY: 350 },
+        { name: "שחקן: איתי_אש", emoji: "🔥", hp: 75, reward: 70, dmg: 1, color: "#ef4444", fighter: true, isPlayer: true, laneY: 1255 },
+        { name: "שחקן: מאיה_ספידי", emoji: "⚡", hp: 58, reward: 50, dmg: 1, color: "#34d399", fighter: true, isPlayer: true, laneY: 855 },
+        { name: "תושב עיר (לא שחקן)", emoji: "🙂", hp: 38, reward: 30, dmg: 1, color: "#94a3b8", fighter: true, isPlayer: false, laneY: 740 },
+        { name: "תושבת עיר (לא שחקן)", emoji: "🧢", hp: 40, reward: 32, dmg: 1, color: "#64748b", fighter: true, isPlayer: false, laneY: 1215 }
       ];
 
   streetPeople = templates.map((t, i) => {
-    const laneY = 225 + (i % 3) * 62 + (Math.random() * 14 - 7);
-    const startX = 120 + ((i * 103) % 720);
-    const speed = 0.45 + (i % 4) * 0.16;
+    const startX = 240 + ((i * 215) % 1850);
+    const speed = 0.65 + (i % 4) * 0.22;
     return {
       id: "npc_" + i,
       name: t.name,
       emoji: t.emoji,
       x: startX,
-      y: laneY,
+      y: t.laneY,
       vx: i % 2 === 0 ? speed : -speed,
       vy: 0,
-      minX: 70,
-      maxX: 880,
+      minX: 120,
+      maxX: 2240,
       color: t.color,
       fighter: t.fighter,
       isPlayer: t.isPlayer,
@@ -417,12 +506,21 @@ function spawnStreetPeople(zoneName) {
   });
 }
 
-// ===== שמירה וטעינה (נשמר אוטומטית כל עוד חיים, ומתאפס לגמרי אם מתים!) =====
-function saveGame() {
-  if (state.hp <= 0) return; // אם מתנו — לא שומרים מצב מת
-  try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(state));
-  } catch (e) {}
+// ===== שמירה וטעינה (נשמר אוטומטית בלי לתקוע את המשחק!) =====
+function saveGame(immediate = false) {
+  if (immediate) {
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    } catch (e) {}
+    return;
+  }
+  if (saveDebounceTimer) return;
+  saveDebounceTimer = setTimeout(() => {
+    saveDebounceTimer = null;
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+    } catch (e) {}
+  }, 450);
 }
 
 function loadGame() {
@@ -430,8 +528,17 @@ function loadGame() {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.hp > 0) {
-        return Object.assign(createInitialState(), parsed);
+      if (parsed) {
+        const merged = Object.assign(createInitialState(), parsed);
+        if (merged.hp <= 0) merged.hp = merged.maxHp;
+        // מעבר חלק ממפה קטנה ישנה למפת העיר הגדולה החדשה
+        if (!parsed.bigCityMigrated) {
+          const z = ZONES[merged.zone] || ZONES.starter;
+          merged.x = z.spawnX;
+          merged.y = z.spawnY;
+          merged.bigCityMigrated = true;
+        }
+        return merged;
       }
     }
   } catch (e) {}
@@ -457,7 +564,7 @@ function clearSaveAndRestart() {
 }
 
 window.addEventListener("beforeunload", () => {
-  if (state.hp > 0) saveGame();
+  saveGame(true);
 });
 
 // ===== כלי עזר =====
@@ -475,8 +582,8 @@ function getEquippedWeaponObj() {
 }
 
 function getPlayerMoveSpeed() {
-  let speed = 3.6;
-  if (state.secretUpgrades.includes("turbo_boots")) speed += 1.4;
+  let speed = 5.0;
+  if (state.secretUpgrades.includes("turbo_boots")) speed += 1.8;
   const w = getEquippedWeaponObj();
   if (w && w.bonusSpeed) speed += w.bonusSpeed;
   return speed;
@@ -546,7 +653,7 @@ function updateHUD() {
     if (state.secretUpgrades.length > 0) {
       const secretNames = state.secretUpgrades
         .map((id) => {
-          const u = SECRET_MECHANIC_UPGRADES.find((x) => x.id === id);
+          const u = SECRET_UPGRADES.find((x) => x.id === id);
           return u ? `${u.emoji} ${u.name}` : "";
         })
         .filter(Boolean);
@@ -560,17 +667,19 @@ function updateHUD() {
 
   // הנחיה חיה למעלה
   if (state.zone === "starter") {
-    questHint.textContent = "היכנס לשער השיגור הזוהר כדי להשתגר לעיר הגיבורים!";
+    questHint.textContent = "לך לאורך הרחוב אל שער השיגור הזוהר כדי להגיע לעיר הגיבורים!";
   } else if (robotOutbreak.active) {
-    questHint.textContent = "🚨 ברח מהרובוטים! כל הדוכנים סגורים עד שהם הולכים!";
+    questHint.textContent = isPlayerProtectedFromRobots()
+      ? "🛡️ אתה מוגן אצל המכונאי הסודי! אפשר לחכות או לצאת להילחם ברובוטים!"
+      : "🚨 רובוטים בעיר! לחץ על רובוט כדי להילחם בו, או רוץ למכונאי הסודי למחסה!";
   } else if (!state.style) {
     questHint.textContent = "לך לדוכן אמנויות הלחימה ובחר סגנון: ג'ודו, קפוארה או נינג'ה!";
   } else if (state.zone === "city" && !isSecretDoorUnlocked()) {
     questHint.textContent = `התקדם בעיר! ניצחונות לפתיחת דלת הסתרים לעולם הבא: ${state.wins} / 3`;
   } else if (state.zone === "city" && !state.world2Visited) {
-    questHint.textContent = "🚪 דלת הסתרים נפתחה למעלה במרכז! עבר בה לעולם הבא!";
+    questHint.textContent = "🚪 דלת הסתרים נפתחה בצפון השדרה המרכזית! עבר בה לעולם הבא!";
   } else {
-    questHint.textContent = "הסתובב ברחובות, הילחם בתושבים, התחרה בתחרויות וחפש את המכונאי הסודי!";
+    questHint.textContent = "סייר בעיר הגדולה, הילחם בשחקנים וברובוטים, ובדוק את המיני-מפה!";
   }
 
   // כפתור משדר השיבוש למכונאי סודי בזמן התפרצות
@@ -583,105 +692,177 @@ function updateHUD() {
   saveGame();
 }
 
-// ===== טיפול באיבוד חיים + מוות שמאפס את המשחק =====
+// ===== טיפול באיבוד חיים (בלי איפוס משחק — רק הפסד בקרב וחזרה עם כל הציוד!) =====
 function losePlayerHearts(amount, reasonText) {
   state.hp = Math.max(0, state.hp - amount);
   SoundFX.hit();
   updateHUD();
 
   if (state.hp <= 0) {
-    triggerPermadeathGameOver(reasonText);
+    triggerBattleDefeat(reasonText);
     return true;
   }
   return false;
 }
 
-function triggerPermadeathGameOver(reasonText) {
+function triggerBattleDefeat(reasonText) {
   SoundFX.lose();
-  robotOutbreak.active = false;
-  robotOutbreak.robots = [];
-  robotAlert.classList.add("hidden");
-  broadcastBar.classList.remove("alert-mode");
+  // מחזירים חיים וסיבולת מלאים ושומרים את כל הכסף, הציוד, המהלכים וההתקדמות!
+  state.hp = state.maxHp;
+  state.stamina = getEffectiveMaxStamina();
+  robotOutbreak.invulnTimer = 2.5;
+  saveGame();
 
-  try {
-    localStorage.removeItem(SAVE_KEY);
-  } catch (e) {}
-
-  modalLocked = true;
-  openModal("💀 נגמרו לך כל החיים!", `
-    <div class="intro-box" style="border-color:#ef4444; background:rgba(220,38,38,0.18); text-align:center;">
-      <div style="font-size:52px; margin-bottom:8px;">💔</div>
+  openModal("😵 הפסדת בקרב!", `
+    <div class="intro-box" style="border-color:#f97316; background:rgba(249,115,22,0.16); text-align:center;">
+      <div style="font-size:52px; margin-bottom:8px;">🥊</div>
       <div style="font-size:20px; font-weight:900; margin-bottom:6px;">${reasonText}</div>
-      <div>ברגע שכל החיים שלך יורדים לאפס — המשחק מתחיל מחדש!</div>
-      <div style="margin-top:8px; color:#fde047;">טיפ: בפעם הבאה שדרג חיים בדוכן האימונים או ברח מהרובוטים!</div>
+      <div>הפסדת הפעם, אבל <strong>המשחק לא מתאפס!</strong> כל הכסף, הנשקים, התלבושות והניצחונות שלך נשארו אצלך.</div>
+      <div style="margin-top:8px; color:#86efac; font-weight:800;">❤️ החיים והסיבולת שלך התמלאו מחדש — אפשר להמשיך מיד!</div>
     </div>
-    <button class="action-btn red" id="btn-restart-dead">🔄 התחל משחק חדש מההתחלה</button>
+    <button class="action-btn green" id="btn-back-after-loss">🏙️ חזרה לעיר</button>
   `);
-  document.getElementById("modal-close").classList.add("hidden");
-  document.getElementById("btn-restart-dead").onclick = () => {
-    document.getElementById("modal-close").classList.remove("hidden");
-    modalLocked = false;
-    clearSaveAndRestart();
+  document.getElementById("btn-back-after-loss").onclick = () => {
+    closeModal();
+    updateHUD();
   };
 }
 
-// ===== התפרצות רובוטים בעיר =====
+// ===== התפרצות רובוטים בעיר (אפשר להילחם בהם או להתחבא אצל המכונאי הסודי!) =====
 function startRobotOutbreak() {
   if (state.zone === "starter" || modalOpen || robotOutbreak.active) return;
 
+  const z = getCurrentZone();
   robotOutbreak.active = true;
-  robotOutbreak.timer = 14;
+  robotOutbreak.timer = 22;
   robotOutbreak.shieldUsedThisWave = false;
-  robotOutbreak.invulnTimer = 1.2;
+  robotOutbreak.invulnTimer = 1.6;
   robotOutbreak.robots = [];
 
-  const count = state.zone === "world2" ? 4 : 3;
+  const isW2 = state.zone === "world2";
+  const count = isW2 ? 4 : 3;
+  const names = isW2
+    ? ["רובוט לייזר מתקדם", "רובוט מגן סייבר", "רובוט טורבו", "מפקד הרובוטים"]
+    : ["רובוט סיור", "רובוט ברזל", "רובוט תוקף"];
+
   for (let i = 0; i < count; i++) {
-    const fromLeft = i % 2 === 0;
+    const angle = (i / count) * Math.PI * 2 + 0.5;
+    const dist = 340 + (i % 2) * 80;
+    let rx = Math.max(80, Math.min(z.worldW - 80, state.x + Math.cos(angle) * dist));
+    let ry = Math.max(80, Math.min(z.worldH - 80, state.y + Math.sin(angle) * dist));
+    // לא מזמנים רובוט בתוך מחסה המכונאי הסודי
+    if (isPointInShelter(rx, ry)) {
+      rx = Math.max(120, rx - 420);
+      ry = Math.max(120, ry - 320);
+    }
     robotOutbreak.robots.push({
-      x: fromLeft ? 40 : CANVAS_W - 40,
-      y: 200 + i * 75,
-      speed: (state.zone === "world2" ? 2.15 : 1.75) + i * 0.12
+      id: "robot_" + Date.now() + "_" + i,
+      name: names[i % names.length],
+      emoji: "🤖",
+      x: rx,
+      y: ry,
+      speed: (isW2 ? 2.15 : 1.75) + i * 0.14,
+      maxHp: isW2 ? 95 + i * 15 : 55 + i * 12,
+      reward: isW2 ? 75 + i * 15 : 45 + i * 10,
+      heartDamage: 1,
+      heartHitChance: 0.45
     });
   }
 
   SoundFX.siren();
   robotAlert.classList.remove("hidden");
   robotTimerEl.textContent = Math.ceil(robotOutbreak.timer);
-  setBroadcast("🚨 משדר חירום", "התפרצות רובוטים בעיר! כל בעלי החנויות סגרו את הדוכנים — התחמק מהרובוטים!", true);
-  showToast("🚨 רובוטים פרצו לעיר! החנויות נסגרו!");
+  setBroadcast(
+    "🚨 משדר חירום",
+    "רובוטים פרצו לעיר! אפשר להילחם בהם ישירות (לחץ על רובוט) או להתחבא אצל המכונאי הסודי!",
+    true
+  );
+  showToast("🚨 רובוטים בעיר! הילחם בהם או רוץ למכונאי הסודי!");
   updateHUD();
 }
 
-function endRobotOutbreak(usedEmp = false) {
+function endRobotOutbreak(reason = "timeout") {
   robotOutbreak.active = false;
   robotOutbreak.robots = [];
-  robotOutbreak.nextIn = 38 + Math.random() * 18;
+  robotOutbreak.nextIn = 42 + Math.random() * 18;
   robotAlert.classList.add("hidden");
+  broadcastBar.classList.remove("alert-mode");
   state.survivedOutbreaks += 1;
 
-  const bonus = usedEmp ? 35 : 25;
+  const bonus = reason === "defeated" ? 50 : reason === "emp" ? 35 : reason === "shelter" ? 15 : 25;
   state.coins += bonus;
   SoundFX.win();
-  setBroadcast(
-    "📡 משדר העיר",
-    usedEmp
+  const msg =
+    reason === "defeated"
+      ? `ניצחת והשמדת את כל הרובוטים! הדוכנים נפתחו מחדש (+${bonus} ₪ בונוס גיבור)!`
+      : reason === "emp"
       ? `משדר השיבוש סילק את כל הרובוטים! הדוכנים נפתחו מחדש (+${bonus} ₪)!`
-      : `הרובוטים עזבו את העיר! בעלי החנויות פתחו שוב את הדוכנים (+${bonus} ₪ בונוס הישרדות)!`,
-    false
-  );
-  showToast(`✅ שרדת את הרובוטים! קיבלת ${bonus} ₪`);
+      : reason === "shelter"
+      ? `חיכית בבטחה אצל המכונאי הסודי והרובוטים עזבו! הדוכנים פתוחים (+${bonus} ₪)!`
+      : `הרובוטים עזבו את העיר! בעלי החנויות פתחו שוב את הדוכנים (+${bonus} ₪ בונוס הישרדות)!`;
+  setBroadcast("📡 משדר העיר", msg, false);
+  showToast(`✅ מתקפת הרובוטים נגמרה! קיבלת ${bonus} ₪`);
   updateHUD();
+}
+
+function startRobotBattle(robot) {
+  if (!robot || !robotOutbreak.active) return;
+  SoundFX.click();
+  startBattle({
+    id: robot.id,
+    name: robot.name,
+    emoji: "🤖",
+    maxHp: robot.maxHp,
+    reward: robot.reward,
+    heartDamage: robot.heartDamage || 1,
+    heartHitChance: robot.heartHitChance || 0.45,
+    isRobot: true,
+    robotRef: robot
+  });
 }
 
 btnEmp.addEventListener("click", () => {
   if (!robotOutbreak.active) return;
   SoundFX.emp();
-  endRobotOutbreak(true);
+  endRobotOutbreak("emp");
 });
+
+if (btnFightRobot) {
+  btnFightRobot.addEventListener("click", () => {
+    if (!robotOutbreak.active || robotOutbreak.robots.length === 0) return;
+    // בוחרים את הרובוט הקרוב ביותר לשחקן ונכנסים לקרב!
+    let closest = robotOutbreak.robots[0];
+    let bestD = Infinity;
+    for (const r of robotOutbreak.robots) {
+      const d = Math.hypot(state.x - r.x, state.y - r.y);
+      if (d < bestD) {
+        bestD = d;
+        closest = r;
+      }
+    }
+    startRobotBattle(closest);
+  });
+}
+
+if (btnShelterRun) {
+  btnShelterRun.addEventListener("click", () => {
+    if (modalOpen) return;
+    const z = getCurrentZone();
+    const mech = z.booths.find((b) => b.id === "secret_mechanic");
+    if (!mech) return;
+    SoundFX.click();
+    moveTarget = {
+      x: mech.x + mech.w / 2,
+      y: mech.y + mech.h / 2,
+      autoOpen: { isNpc: false, booth: mech }
+    };
+    showToast("🛡️ רץ אל המכונאי הסודי — שם אתה מוגן!");
+  });
+}
 
 // ===== מערכת חלונות (Modals) =====
 function openModal(title, htmlContent) {
+  clearAllKeys();
   modalOpen = true;
   moveTarget = null;
   modalTitle.textContent = title;
@@ -692,11 +873,14 @@ function openModal(title, htmlContent) {
 
 function closeModal(force = false) {
   if (modalLocked && !force) return;
+  activeBattleToken += 1;
   if (activeMinigameCleanup) {
     activeMinigameCleanup();
     activeMinigameCleanup = null;
   }
+  clearAllKeys();
   modalOpen = false;
+  inSecretMechanicModal = false;
   modalOverlay.classList.add("hidden");
   modalBody.innerHTML = "";
   updateHUD();
@@ -725,6 +909,18 @@ function beginTeleport(targetZone, arrivalText) {
 // ===== כניסה לדוכן או לאיש ברחוב =====
 function handleInteraction(target) {
   if (!target || modalOpen) return;
+
+  // אם זה רובוט ברחוב!
+  if (target.isRobot) {
+    startRobotBattle(target.robot);
+    return;
+  }
+
+  // אם זה בניין / בית שניתן להיכנס אליו!
+  if (target.isBuilding) {
+    enterBuilding(target.building);
+    return;
+  }
 
   // אם זה תושב ברחוב
   if (target.isNpc) {
@@ -780,6 +976,122 @@ function handleInteraction(target) {
     case "broadcast_board":
       openBroadcastsModal();
       break;
+  }
+}
+
+// ===== כניסה לבניינים ובתים בעיר (אולי מישהו שרוצה להרביץ, אולי מישהו נחמד, ואולי רובוט!) =====
+function enterBuilding(b) {
+  SoundFX.click();
+  const key = `${state.zone}_${b.name}`;
+  const now = Date.now();
+  const lastVisit = buildingCooldowns[key] || 0;
+
+  if (now - lastVisit < 22000) {
+    openModal(`🏢 בתוך ${b.name}`, `
+      <div class="intro-box" style="text-align:center;">
+        <div style="font-size:44px; margin-bottom:6px;">🏠</div>
+        <div>כבר בדקת את <strong>${b.name}</strong> ממש עכשיו — כרגע שקט כאן בפנים.</div>
+        <div style="margin-top:6px; color:#cbd5e1;">נסה להיכנס לבניין אחר בעיר או לחזור לכאן בעוד כמה שניות!</div>
+      </div>
+      <button class="action-btn green" id="bld-leave">🚪 צא חזרה לרחוב</button>
+    `);
+    document.getElementById("bld-leave").onclick = () => closeModal();
+    return;
+  }
+
+  buildingCooldowns[key] = now;
+  const roll = Math.random();
+  const isW2 = state.zone === "world2";
+
+  if (roll < 0.36) {
+    // 1. מישהו שסתם רוצה להרביץ לך!
+    const bullies = [
+      { name: "בריון המסדרון", emoji: "😠", hp: isW2 ? 95 : 52, reward: isW2 ? 85 : 48 },
+      { name: "לוחם קשוח מהבניין", emoji: "🥊", hp: isW2 ? 105 : 60, reward: isW2 ? 95 : 55 },
+      { name: "שומר עצבני", emoji: "💢", hp: isW2 ? 115 : 66, reward: isW2 ? 105 : 62 }
+    ];
+    const bully = bullies[Math.floor(Math.random() * bullies.length)];
+    openModal(`🏢 בתוך ${b.name}`, `
+      <div class="intro-box" style="border-color:#f97316; background:rgba(249,115,22,0.16); text-align:center;">
+        <div style="font-size:52px; margin-bottom:6px;">${bully.emoji}</div>
+        <div style="font-size:20px; font-weight:900;">${bully.name} קפץ מולך!</div>
+        <div style="margin-top:6px;">"היי! מה אתה עושה בתוך ${b.name}?! בא לי להרביץ — בוא לקרב!"</div>
+        <div style="margin-top:8px; color:#facc15; font-weight:800;">❤️ חיים של היריב: ${bully.hp} | 💵 פרס ניצחון: ${bully.reward} ₪</div>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
+        <button class="action-btn red" id="bld-fight">⚔️ הילחם בו!</button>
+        <button class="action-btn" id="bld-run">🏃 צא חזרה לרחוב</button>
+      </div>
+    `);
+    document.getElementById("bld-fight").onclick = () => {
+      startBattle({
+        id: "bld_bully_" + Date.now(),
+        name: bully.name,
+        emoji: bully.emoji,
+        maxHp: bully.hp,
+        reward: bully.reward,
+        heartDamage: 1,
+        heartHitChance: 0.44
+      });
+    };
+    document.getElementById("bld-run").onclick = () => closeModal();
+  } else if (roll < 0.72) {
+    // 2. מישהו נחמד שרוצה לעזור לך!
+    const giftCoins = isW2 ? 45 + Math.floor(Math.random() * 35) : 25 + Math.floor(Math.random() * 25);
+    state.coins += giftCoins;
+    state.hp = state.maxHp;
+    state.stamina = getEffectiveMaxStamina();
+    SoundFX.win();
+    updateHUD();
+
+    const helpers = [
+      { name: "שכן נחמד", emoji: "😊", line: `איזה כיף שבאת לבקר ב-${b.name}! הנה חטיף אנרגיה, ריפוי מלא ומתנה בשבילך!` },
+      { name: "רופאה אדיבה", emoji: "👩‍⚕️", line: "נראה שעבדת קשה בעיר! ריפאתי לך את כל החיים והסיבולת, וקח גם קצת כסף לדרך!" },
+      { name: "מעריץ שלך", emoji: "🤩", line: "וואו! אתה הגיבור של העיר! קח ממני מתנה כדי שתקנה נשק מגניב יותר!" }
+    ];
+    const helper = helpers[Math.floor(Math.random() * helpers.length)];
+
+    openModal(`🏢 בתוך ${b.name}`, `
+      <div class="intro-box" style="border-color:#22c55e; background:rgba(22,163,74,0.18); text-align:center;">
+        <div style="font-size:52px; margin-bottom:6px;">${helper.emoji}</div>
+        <div style="font-size:20px; font-weight:900;">${helper.name} שמח לעזור לך!</div>
+        <div style="margin-top:6px;">"${helper.line}"</div>
+        <div style="margin-top:10px; font-size:18px; color:#86efac; font-weight:900;">
+          ❤️ חיים מלאים • ⚡ סיבולת מלאה • 💵 +${giftCoins} ₪!
+        </div>
+      </div>
+      <button class="action-btn green" id="bld-thanks">🙌 תודה רבה! חזרה לעיר</button>
+    `);
+    document.getElementById("bld-thanks").onclick = () => closeModal();
+  } else {
+    // 3. רובוט שמתחבא בתוך הבניין!
+    const rHp = isW2 ? 105 : 62;
+    const rReward = isW2 ? 95 : 58;
+    SoundFX.siren();
+    openModal(`🏢 בתוך ${b.name}`, `
+      <div class="intro-box" style="border-color:#ef4444; background:rgba(220,38,38,0.18); text-align:center;">
+        <div style="font-size:54px; margin-bottom:6px;">🤖</div>
+        <div style="font-size:20px; font-weight:900;">הפתעה! רובוט מתחבא בתוך ${b.name}!</div>
+        <div style="margin-top:6px;">"ביפ-בופ! זיהיתי גיבור עיר! מתכונן לקרב!"</div>
+        <div style="margin-top:8px; color:#facc15; font-weight:800;">❤️ חיים של הרובוט: ${rHp} | 💵 פרס השמדה: ${rReward} ₪</div>
+      </div>
+      <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center;">
+        <button class="action-btn red" id="bld-fight-bot">⚔️ הילחם ברובוט!</button>
+        <button class="action-btn" id="bld-escape-bot">🏃 ברח חזרה לרחוב</button>
+      </div>
+    `);
+    document.getElementById("bld-fight-bot").onclick = () => {
+      startBattle({
+        id: "bld_robot_" + Date.now(),
+        name: "רובוט מסתתר",
+        emoji: "🤖",
+        maxHp: rHp,
+        reward: rReward,
+        heartDamage: 1,
+        heartHitChance: 0.45
+      });
+    };
+    document.getElementById("bld-escape-bot").onclick = () => closeModal();
   }
 }
 
@@ -1122,10 +1434,21 @@ function openTrainingModal() {
   };
 }
 
-// ===== 5. מכונאי סודי (שדרוגים סודיים + הפיכת השחקן למכונאי סודי!) =====
+// ===== 5. מכונאי סודי (שדרוגים סודיים + מחסה מוגן מהרובוטים!) =====
 function openSecretMechanicModal() {
+  inSecretMechanicModal = true;
   const becomeCost = 100;
   const discount = state.isSecretMechanic ? 0.8 : 1;
+
+  const shelterBanner = robotOutbreak.active
+    ? `<div class="intro-box" style="border-color:#22c55e; background:rgba(22,163,74,0.22);">
+         🛡️ <strong>אתה מוגן כאן אצל המכונאי הסודי!</strong> הרובוטים לא יכולים להיכנס לכאן או לפגוע בך.
+         <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap;">
+           <button class="action-btn green" id="btn-wait-robots">⏳ חכה כאן בשקט עד שהרובוטים יעזבו</button>
+           <button class="action-btn red" id="btn-exit-fight-robots">⚔️ צא להילחם ברובוטים</button>
+         </div>
+       </div>`
+    : "";
 
   const cards = SECRET_UPGRADES.map((u) => {
     const owned = state.secretUpgrades.includes(u.id);
@@ -1162,10 +1485,28 @@ function openSecretMechanicModal() {
       </div>`;
 
   openModal("🔧 המכונאי הסודי", `
+    ${shelterBanner}
     ${mechanicBanner}
     <div style="font-size:14px; font-weight:700;">כסף זמין: ${state.coins} ₪</div>
     <div class="card-grid">${cards}</div>
   `);
+
+  const waitRobotsBtn = document.getElementById("btn-wait-robots");
+  if (waitRobotsBtn) {
+    waitRobotsBtn.onclick = () => {
+      endRobotOutbreak("shelter");
+      openSecretMechanicModal();
+    };
+  }
+  const exitFightBtn = document.getElementById("btn-exit-fight-robots");
+  if (exitFightBtn) {
+    exitFightBtn.onclick = () => {
+      closeModal();
+      if (robotOutbreak.active && robotOutbreak.robots.length > 0) {
+        startRobotBattle(robotOutbreak.robots[0]);
+      }
+    };
+  }
 
   const becomeBtn = document.getElementById("btn-become-mech");
   if (becomeBtn) {
@@ -1455,7 +1796,7 @@ function openArenaMenu() {
 
   openModal("🏟️ זירת הקרבות", `
     <div class="intro-box">
-      בחר יריב לקרב! זכור: אם כל החיים שלך יורדים לאפס — המשחק מתחיל מחדש!
+      בחר יריב לקרב! אם תפסיד בקרב — לא תתחיל את המשחק מההתחלה, פשוט תחזור לעיר עם כל הציוד שלך!
       <br/>החיים שלך: <strong>${state.hp} / ${state.maxHp} ❤️</strong> | סיבולת: <strong>${state.stamina} / ${getEffectiveMaxStamina()} ⚡</strong>
     </div>
     <div class="card-grid">${cards}</div>
@@ -1470,6 +1811,7 @@ function openArenaMenu() {
 }
 
 function startBattle(opponent) {
+  const myBattleToken = ++activeBattleToken;
   let enemyHp = opponent.maxHp;
   let dodgeNext = false;
   let enemyStunned = false;
@@ -1604,17 +1946,30 @@ function startBattle(opponent) {
     // בדיקת ניצחון!
     if (enemyHp <= 0) {
       setTimeout(() => {
+        if (myBattleToken !== activeBattleToken || !modalOpen) return;
         state.coins += opponent.reward;
         state.wins += 1;
         state.stamina = getEffectiveMaxStamina();
         SoundFX.win();
+
+        let robotClearedMsg = "";
+        if (opponent.isRobot && robotOutbreak.active) {
+          robotOutbreak.robots = robotOutbreak.robots.filter((r) => r.id !== opponent.id);
+          robotOutbreak.invulnTimer = 2.5;
+          if (robotOutbreak.robots.length === 0) {
+            endRobotOutbreak("defeated");
+            robotClearedMsg = `<div style="margin-top:8px; color:#4ade80; font-weight:900;">🤖 השמדת את כל הרובוטים והצלת את העיר! (+50 ₪ בונוס גיבור!)</div>`;
+          } else {
+            robotClearedMsg = `<div style="margin-top:8px; color:#fb923c; font-weight:800;">🤖 נותרו עוד ${robotOutbreak.robots.length} רובוטים בעיר!</div>`;
+          }
+        }
 
         let unlockedDoorMsg = "";
         if (isSecretDoorUnlocked() && !state.secretDoorNotified) {
           state.secretDoorNotified = true;
           unlockedDoorMsg = `<div style="margin-top:8px; color:#38bdf8; font-weight:900;">🚪 התקדמת מספיק! דלת סתרים לעולם הבא נפתחה בצפון העיר!</div>`;
           setBroadcast("🌟 משדר מיוחד", "דלת סתרים נפתחה בצפון עיר הגיבורים! אפשר לעבור בה לעולם הבא!", false);
-        } else {
+        } else if (!opponent.isRobot) {
           setBroadcast("🏆 משדר העיר", `ניצחון מרשים! השחקן ניצח את ${opponent.name} וזכה ב-${opponent.reward} ₪!`, false);
         }
 
@@ -1624,6 +1979,7 @@ function startBattle(opponent) {
             <div style="font-size:62px;">🏆</div>
             <h3 style="margin:0; font-size:26px;">ניצחת את ${opponent.name}!</h3>
             <div style="font-size:22px; color:#facc15; font-weight:900;">קיבלת ${opponent.reward} ₪!</div>
+            ${robotClearedMsg}
             ${unlockedDoorMsg}
             <button class="action-btn green" id="battle-back">חזרה לעיר</button>
           </div>
@@ -1635,6 +1991,7 @@ function startBattle(opponent) {
 
     // תור היריב
     setTimeout(() => {
+      if (myBattleToken !== activeBattleToken || !modalOpen) return;
       if (enemyStunned) {
         enemyStunned = false;
         logText = `${opponent.name} משותק או קפוא ולא הצליח לתקוף!`;
@@ -1751,20 +2108,19 @@ document.getElementById("btn-reset").onclick = () => {
   }
 };
 
-// ===== התאמת קנבס למסך מלא =====
+// ===== התאמת קנבס למסך מלא + מצלמה שעוקבת אחרי השחקן =====
 const view = {
   vw: window.innerWidth,
   vh: window.innerHeight,
   dpr: window.devicePixelRatio || 1,
-  scale: 1,
-  offsetX: 0,
-  offsetY: 0
+  zoom: 1,
+  minimapRect: { x: 0, y: 0, w: 184, h: 122 }
 };
 
 function resizeCanvas() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   view.vw = vw;
   view.vh = vh;
   view.dpr = dpr;
@@ -1772,17 +2128,60 @@ function resizeCanvas() {
   canvas.width = Math.max(1, Math.floor(vw * dpr));
   canvas.height = Math.max(1, Math.floor(vh * dpr));
 
-  // מרווח עליון חכם כדי שכל הדוכנים והשלטים יישארו גלויים מתחת ללוח שבפינה
-  const hudRect = hudEl ? hudEl.getBoundingClientRect() : null;
-  const topSafe = hudRect ? Math.min(138, Math.max(76, hudRect.height + 16)) : 96;
-  const bottomSafe = 30;
-  const sideSafe = 12;
+  // זום נעים וחד לעיר הגדולה — המסך זז איתך תוך כדי תנועה!
+  view.zoom = Math.max(0.85, Math.min(1.22, Math.min(vw / 1020, vh / 640)));
 
-  const availW = Math.max(320, vw - sideSafe * 2);
-  const availH = Math.max(240, vh - topSafe - bottomSafe);
-  view.scale = Math.min(availW / CANVAS_W, availH / CANVAS_H);
-  view.offsetX = (vw - CANVAS_W * view.scale) / 2;
-  view.offsetY = topSafe + (availH - CANVAS_H * view.scale) / 2;
+  const mmW = vw < 700 ? 136 : 186;
+  const mmH = vw < 700 ? 90 : 124;
+  view.minimapRect = { x: vw - mmW - 12, y: vh - mmH - 36, w: mmW, h: mmH };
+}
+
+function updateCamera(immediate = false) {
+  const z = getCurrentZone();
+  const visW = view.vw / view.zoom;
+  const visH = view.vh / view.zoom;
+
+  let targetX = state.x - visW / 2;
+  let targetY = state.y - visH / 2;
+
+  if (z.worldW <= visW) {
+    targetX = (z.worldW - visW) / 2;
+  } else {
+    targetX = Math.max(0, Math.min(z.worldW - visW, targetX));
+  }
+  if (z.worldH <= visH) {
+    targetY = (z.worldH - visH) / 2;
+  } else {
+    targetY = Math.max(0, Math.min(z.worldH - visH, targetY));
+  }
+
+  if (immediate || !camera.initialized) {
+    camera.x = targetX;
+    camera.y = targetY;
+    camera.initialized = true;
+  } else {
+    camera.x += (targetX - camera.x) * 0.14;
+    camera.y += (targetY - camera.y) * 0.14;
+  }
+}
+
+function collidesWithBuildings(nx, ny, radius = 18) {
+  const z = getCurrentZone();
+  const buildings = z.buildings || [];
+  for (const b of buildings) {
+    if (nx + radius > b.x && nx - radius < b.x + b.w && ny + radius > b.y && ny - radius < b.y + b.h) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function tryMovePlayer(dx, dy) {
+  const z = getCurrentZone();
+  const nextX = Math.max(36, Math.min(z.worldW - 36, state.x + dx));
+  const nextY = Math.max(52, Math.min(z.worldH - 36, state.y + dy));
+  if (!collidesWithBuildings(nextX, state.y)) state.x = nextX;
+  if (!collidesWithBuildings(state.x, nextY)) state.y = nextY;
 }
 
 window.addEventListener("resize", resizeCanvas);
@@ -1819,15 +2218,36 @@ canvas.addEventListener("click", (e) => {
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
-  const cx = (sx - view.offsetX) / view.scale;
-  const cy = (sy - view.offsetY) / view.scale;
+
+  // לחיצה על המיני-מפה מנווטת את השחקן ישירות לשם!
+  const mm = view.minimapRect;
+  if (sx >= mm.x && sx <= mm.x + mm.w && sy >= mm.y && sy <= mm.y + mm.h) {
+    const z = getCurrentZone();
+    const tx = ((sx - mm.x) / mm.w) * z.worldW;
+    const ty = ((sy - mm.y) / mm.h) * z.worldH;
+    moveTarget = { x: tx, y: ty, autoOpen: null };
+    return;
+  }
+
+  const cx = sx / view.zoom + camera.x;
+  const cy = sy / view.zoom + camera.y;
+
+  // בדיקת לחיצה על רובוט כדי להילחם בו!
+  if (robotOutbreak.active) {
+    for (const r of robotOutbreak.robots) {
+      if (Math.hypot(cx - r.x, cy - r.y) < 38) {
+        startRobotBattle(r);
+        return;
+      }
+    }
+  }
 
   // בדיקת לחיצה על דוכן
   const booths = getVisibleBooths();
   for (const b of booths) {
     if (cx >= b.x && cx <= b.x + b.w && cy >= b.y - 26 && cy <= b.y + b.h) {
       const dist = Math.hypot(state.x - (b.x + b.w / 2), state.y - (b.y + b.h / 2));
-      if (dist < 145) {
+      if (dist < 155) {
         handleInteraction({ isNpc: false, booth: b });
       } else {
         moveTarget = { x: b.x + b.w / 2, y: b.y + b.h / 2, autoOpen: { isNpc: false, booth: b } };
@@ -1836,11 +2256,27 @@ canvas.addEventListener("click", (e) => {
     }
   }
 
+  // בדיקת לחיצה על בניין או בית כדי להיכנס אליו!
+  const z = getCurrentZone();
+  for (const b of z.buildings || []) {
+    if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h + 10) {
+      const doorX = b.x + b.w / 2;
+      const doorY = b.y + b.h + 24;
+      const dist = Math.hypot(state.x - doorX, state.y - doorY);
+      if (dist < 110) {
+        enterBuilding(b);
+      } else {
+        moveTarget = { x: doorX, y: doorY, autoOpen: { isBuilding: true, building: b } };
+      }
+      return;
+    }
+  }
+
   // בדיקת לחיצה על איש ברחוב
   for (const npc of streetPeople) {
-    if (Math.hypot(cx - npc.x, cy - npc.y) < 32) {
+    if (Math.hypot(cx - npc.x, cy - npc.y) < 34) {
       const dist = Math.hypot(state.x - npc.x, state.y - npc.y);
-      if (dist < 95) {
+      if (dist < 105) {
         handleInteraction({ isNpc: true, npc });
       } else {
         moveTarget = { x: npc.x, y: npc.y, autoOpen: { isNpc: true, npc } };
@@ -1866,19 +2302,33 @@ function update(dt) {
     teleportEffect -= dt * 1.4;
     if (teleportTargetZone && teleportEffect <= 0.45) {
       state.zone = teleportTargetZone.zone;
-      state.x = CANVAS_W / 2;
-      state.y = 300;
+      const nz = getCurrentZone();
+      state.x = nz.spawnX;
+      state.y = nz.spawnY;
+      camera.initialized = false;
       spawnStreetPeople(state.zone);
       showToast(teleportTargetZone.text);
       setBroadcast("📡 משדר העיר", teleportTargetZone.text, false);
       teleportTargetZone = null;
       updateHUD();
+      updateCamera(true);
     }
     if (teleportEffect < 0) teleportEffect = 0;
     return;
   }
 
-  if (modalOpen) return;
+  // גם כשהחלון של המכונאי הסודי פתוח — זמן הרובוטים ממשיך לרדת בבטחה בלי לפגוע!
+  if (modalOpen) {
+    if (inSecretMechanicModal && robotOutbreak.active) {
+      robotOutbreak.timer -= dt;
+      robotTimerEl.textContent = Math.max(0, Math.ceil(robotOutbreak.timer));
+      if (robotOutbreak.timer <= 0) {
+        endRobotOutbreak("shelter");
+        openSecretMechanicModal();
+      }
+    }
+    return;
+  }
 
   // החלפת משדרים ושמועות באופן קבוע
   if (!robotOutbreak.active && state.zone !== "starter") {
@@ -1891,8 +2341,9 @@ function update(dt) {
     }
   }
 
-  // תנועת השחקן
-  const speed = getPlayerMoveSpeed();
+  // תנועת השחקן (חלקה ותואמת קצב פריימים, כולל התנגשות חלקה עם בניינים!)
+  const dtScale = dt * 60;
+  const speed = getPlayerMoveSpeed() * dtScale;
   let dx = 0;
   let dy = 0;
   if (keys["arrowleft"] || keys["a"] || keys["ש"]) dx -= 1;
@@ -1900,29 +2351,38 @@ function update(dt) {
   if (keys["arrowup"] || keys["w"] || keys["'"]) dy -= 1;
   if (keys["arrowdown"] || keys["s"] || keys["ד"]) dy += 1;
 
+  playerMoving = false;
   if (dx !== 0 || dy !== 0) {
     moveTarget = null;
+    playerMoving = true;
     const len = Math.hypot(dx, dy);
-    state.x += (dx / len) * speed;
-    state.y += (dy / len) * speed;
+    tryMovePlayer((dx / len) * speed, (dy / len) * speed);
     if (dx !== 0) state.facing = dx > 0 ? 1 : -1;
   } else if (moveTarget) {
     const mdx = moveTarget.x - state.x;
     const mdy = moveTarget.y - state.y;
     const dist = Math.hypot(mdx, mdy);
-    if (dist < 14) {
+    if (dist < 22) {
       const auto = moveTarget.autoOpen;
       moveTarget = null;
       if (auto) handleInteraction(auto);
     } else {
-      state.x += (mdx / dist) * speed;
-      state.y += (mdy / dist) * speed;
+      playerMoving = true;
+      const prevX = state.x;
+      const prevY = state.y;
+      tryMovePlayer((mdx / dist) * speed, (mdy / dist) * speed);
       if (Math.abs(mdx) > 1) state.facing = mdx > 0 ? 1 : -1;
+      // אם נתקענו בבניין בדרך, ננסה לעקוף אותו בעדינות
+      if (Math.hypot(state.x - prevX, state.y - prevY) < 0.4) {
+        tryMovePlayer(0, (mdy >= 0 ? 1 : -1) * speed);
+        if (Math.hypot(state.x - prevX, state.y - prevY) < 0.4) {
+          tryMovePlayer((mdx >= 0 ? 1 : -1) * speed, 0);
+        }
+      }
     }
   }
 
-  state.x = Math.max(36, Math.min(CANVAS_W - 36, state.x));
-  state.y = Math.max(52, Math.min(CANVAS_H - 36, state.y));
+  updateCamera(false);
 
   // שידור מיקום לשחקנים אמיתיים חיים בטאבים אחרים
   if (mpChannel) {
@@ -1950,11 +2410,11 @@ function update(dt) {
 
   // תנועת האנשים ברחוב
   for (const npc of streetPeople) {
-    npc.x += npc.vx;
+    npc.x += npc.vx * dtScale;
     if (npc.x < npc.minX || npc.x > npc.maxX) npc.vx *= -1;
   }
 
-  // ניהול התפרצות רובוטים בעיר
+  // ניהול התפרצות רובוטים בעיר (כולל מחסה מוגן אצל המכונאי הסודי ולחימה ברובוטים!)
   if (state.zone !== "starter") {
     if (!robotOutbreak.active) {
       robotOutbreak.nextIn -= dt;
@@ -1966,49 +2426,72 @@ function update(dt) {
       if (robotOutbreak.invulnTimer > 0) robotOutbreak.invulnTimer -= dt;
       robotTimerEl.textContent = Math.max(0, Math.ceil(robotOutbreak.timer));
 
+      const playerSafe = isPlayerProtectedFromRobots();
+
       for (const r of robotOutbreak.robots) {
         const rx = state.x - r.x;
         const ry = state.y - r.y;
         const d = Math.hypot(rx, ry) || 1;
-        r.x += (rx / d) * r.speed;
-        r.y += (ry / d) * r.speed;
+        const stepX = (rx / d) * r.speed * dtScale;
+        const stepY = (ry / d) * r.speed * dtScale;
+        const nextRx = r.x + stepX;
+        const nextRy = r.y + stepY;
 
-        if (d < 32 && robotOutbreak.invulnTimer <= 0) {
-          robotOutbreak.invulnTimer = 1.6;
+        // רובוטים לא יכולים להיכנס למחסה של המכונאי הסודי!
+        if (!isPointInShelter(nextRx, nextRy)) {
+          r.x = nextRx;
+          r.y = nextRy;
+        }
+
+        if (!playerSafe && d < 32 && robotOutbreak.invulnTimer <= 0) {
+          robotOutbreak.invulnTimer = 1.8;
           if (state.secretUpgrades.includes("robot_shield") && !robotOutbreak.shieldUsedThisWave) {
             robotOutbreak.shieldUsedThisWave = true;
             SoundFX.click();
             showToast("🛡️ מגן הרובוטים חסם את הפגיעה!");
           } else {
-            showToast("🤖 רובוט פגע בך! -1 חיים!");
-            const died = losePlayerHearts(1, "רובוטים תפסו אותך בעיר ונגמרו לך כל החיים!");
+            showToast("🤖 רובוט פגע בך! -1 חיים! (לחץ עליו כדי להילחם בו!)");
+            const died = losePlayerHearts(1, "רובוט הכריע אותך ברחוב!");
             if (died) return;
           }
         }
       }
 
       if (robotOutbreak.timer <= 0) {
-        endRobotOutbreak(false);
+        endRobotOutbreak("timeout");
       }
     }
   }
 
-  // בדיקת קרבה לדוכנים ואנשים ברחוב
+  // בדיקת קרבה לרובוטים, דוכנים ואנשים ברחוב
   nearTarget = null;
-  let bestDist = 115;
 
-  for (const b of getVisibleBooths()) {
-    const cx = b.x + b.w / 2;
-    const cy = b.y + b.h / 2;
-    const d = Math.hypot(state.x - cx, state.y - cy);
-    if (d < bestDist) {
-      bestDist = d;
-      nearTarget = { isNpc: false, booth: b };
+  if (robotOutbreak.active && !isPlayerProtectedFromRobots()) {
+    let bestRobotDist = 115;
+    for (const r of robotOutbreak.robots) {
+      const d = Math.hypot(state.x - r.x, state.y - r.y);
+      if (d < bestRobotDist) {
+        bestRobotDist = d;
+        nearTarget = { isRobot: true, robot: r };
+      }
     }
   }
 
   if (!nearTarget) {
-    let npcBest = 65;
+    let bestDist = 125;
+    for (const b of getVisibleBooths()) {
+      const cx = b.x + b.w / 2;
+      const cy = b.y + b.h / 2;
+      const d = Math.hypot(state.x - cx, state.y - cy);
+      if (d < bestDist) {
+        bestDist = d;
+        nearTarget = { isNpc: false, booth: b };
+      }
+    }
+  }
+
+  if (!nearTarget) {
+    let npcBest = 75;
     for (const npc of streetPeople) {
       const d = Math.hypot(state.x - npc.x, state.y - npc.y);
       if (d < npcBest) {
@@ -2018,9 +2501,27 @@ function update(dt) {
     }
   }
 
+  // בדיקת קרבה לדלת כניסה של בניין או בית!
+  if (!nearTarget) {
+    let bBest = 82;
+    for (const b of getCurrentZone().buildings || []) {
+      const doorX = b.x + b.w / 2;
+      const doorY = b.y + b.h + 18;
+      const d = Math.hypot(state.x - doorX, state.y - doorY);
+      if (d < bBest) {
+        bBest = d;
+        nearTarget = { isBuilding: true, building: b };
+      }
+    }
+  }
+
   if (nearTarget) {
     interactBtn.classList.remove("hidden");
-    if (nearTarget.isNpc) {
+    if (nearTarget.isRobot) {
+      interactBtn.textContent = `⚔️ הילחם נגד ${nearTarget.robot.name}! (רווח)`;
+    } else if (nearTarget.isBuilding) {
+      interactBtn.textContent = `🚪 כניסה לתוך ${nearTarget.building.name} (רווח)`;
+    } else if (nearTarget.isNpc) {
       interactBtn.textContent = `⚔️ דבר / הילחם נגד ${nearTarget.npc.name} (רווח)`;
     } else if (robotOutbreak.active && nearTarget.booth.canClose) {
       interactBtn.textContent = `🔒 ${nearTarget.booth.signTitle} סגור בגלל רובוטים!`;
@@ -2043,119 +2544,263 @@ function drawRoundedRect(x, y, w, h, r) {
   ctx.closePath();
 }
 
+function drawCityBuildings(buildings, isW2) {
+  for (const b of buildings) {
+    // צל עמוק לבניין אמיתי
+    ctx.fillStyle = "rgba(0, 0, 0, 0.38)";
+    drawRoundedRect(b.x + 12, b.y + 14, b.w, b.h, 12);
+    ctx.fill();
+
+    // חזית הבניין
+    ctx.fillStyle = b.color;
+    drawRoundedRect(b.x, b.y, b.w, b.h, 10);
+    ctx.fill();
+    ctx.strokeStyle = isW2 ? b.accent : "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // גג תלת-ממדי
+    ctx.fillStyle = b.roof;
+    drawRoundedRect(b.x + 8, b.y + 8, b.w - 16, b.h * 0.42, 8);
+    ctx.fill();
+
+    // פרטים על הגג (יחידות מיזוג / אנטנה / מסגרת)
+    ctx.fillStyle = "rgba(15, 23, 42, 0.45)";
+    ctx.fillRect(b.x + 20, b.y + 16, 36, 20);
+    ctx.fillRect(b.x + b.w - 58, b.y + 16, 36, 20);
+
+    // חלונות מוארים בחזית הבניין
+    const cols = b.windows || 4;
+    const rows = 2;
+    const winW = Math.max(18, (b.w - 44) / cols - 10);
+    const startY = b.y + b.h * 0.54;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const wx = b.x + 22 + c * ((b.w - 44) / cols);
+        const wy = startY + r * 26;
+        if (wy + 16 < b.y + b.h - 24) {
+          ctx.fillStyle = isW2 ? "rgba(56, 189, 248, 0.65)" : (r + c) % 3 === 0 ? "#fde047" : "#bae6fd";
+          ctx.fillRect(wx, wy, winW, 15);
+        }
+      }
+    }
+
+    // דלת כניסה מוארת לבניין (אפשר להיכנס לכל בית ובניין!)
+    const doorW = 30;
+    const doorH = 26;
+    const doorX = b.x + b.w / 2 - doorW / 2;
+    const doorY = b.y + b.h - doorH;
+    ctx.fillStyle = "#0f172a";
+    drawRoundedRect(doorX, doorY, doorW, doorH, 5);
+    ctx.fill();
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = "#fde047";
+    ctx.beginPath();
+    ctx.arc(doorX + doorW - 7, doorY + 14, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // שלט שם הבניין בעברית מעל הדלת
+    ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+    const labelW = Math.min(b.w - 16, 175);
+    drawRoundedRect(b.x + b.w / 2 - labelW / 2, b.y + b.h - 52, labelW, 22, 7);
+    ctx.fill();
+    ctx.fillStyle = b.accent || "#f8fafc";
+    ctx.font = "bold 11.5px Segoe UI";
+    ctx.textAlign = "center";
+    ctx.fillText("🚪 " + b.name, b.x + b.w / 2, b.y + b.h - 37);
+  }
+}
+
+function drawCrosswalk(x, y, w, h, horizontal) {
+  ctx.fillStyle = "rgba(248, 250, 252, 0.72)";
+  if (horizontal) {
+    for (let sy = y + 8; sy < y + h - 8; sy += 22) {
+      ctx.fillRect(x, sy, w, 11);
+    }
+  } else {
+    for (let sx = x + 8; sx < x + w - 8; sx += 22) {
+      ctx.fillRect(sx, y, 11, h);
+    }
+  }
+}
+
 function drawBackground() {
-  // מילוי רקע רציף מקצה לקצה של כל המסך בלי שוליים שחורים
-  const minX = -view.offsetX / view.scale;
-  const minY = -view.offsetY / view.scale;
-  const fullW = view.vw / view.scale;
-  const fullH = view.vh / view.scale;
+  const z = getCurrentZone();
+  const minX = camera.x - 100;
+  const minY = camera.y - 100;
+  const fullW = view.vw / view.zoom + 200;
+  const fullH = view.vh / view.zoom + 200;
 
   if (state.zone === "starter") {
-    // שכונה ירוקה ונעימה על כל המסך
+    // שכונה ירוקה וגדולה
     ctx.fillStyle = "#166534";
     ctx.fillRect(minX, minY, fullW, fullH);
 
-    // שביל אבן רציף מקצה המסך השמאלי ועד שער השיגור
+    // פארק שכונתי ירוק בהיר
+    ctx.fillStyle = "#15803d";
+    drawRoundedRect(640, 600, 420, 200, 28);
+    ctx.fill();
+    ctx.fillStyle = "#0ea5e9";
+    ctx.beginPath();
+    ctx.ellipse(850, 700, 95, 48, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // מדרכות וכביש שכונתי ארוך לשער השיגור
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(0, 372, z.worldW, 176);
     ctx.fillStyle = "#475569";
-    ctx.fillRect(minX, 240, fullW, 130);
+    ctx.fillRect(0, 390, z.worldW, 140);
     ctx.strokeStyle = "#facc15";
-    ctx.setLineDash([22, 16]);
+    ctx.setLineDash([26, 18]);
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(minX, 305);
-    ctx.lineTo(740, 305);
+    ctx.moveTo(0, 460);
+    ctx.lineTo(1220, 460);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // בתים חמודים ברקע
-    const houses = [
-      { x: 90, y: 70, c: "#b45309", roof: "#7c2d12", label: "הבית שלך" },
-      { x: 310, y: 70, c: "#1d4ed8", roof: "#1e3a8a", label: "בית השכן" },
-      { x: 160, y: 425, c: "#0f766e", roof: "#134e4a", label: "פארק השכונה" }
-    ];
-    houses.forEach((h) => {
-      ctx.fillStyle = h.c;
-      drawRoundedRect(h.x, h.y + 30, 145, 95, 10);
-      ctx.fill();
-      ctx.fillStyle = h.roof;
-      ctx.beginPath();
-      ctx.moveTo(h.x - 10, h.y + 35);
-      ctx.lineTo(h.x + 72, h.y - 5);
-      ctx.lineTo(h.x + 155, h.y + 35);
-      ctx.closePath();
-      ctx.fill();
-      // שלט קטן בעברית
-      ctx.fillStyle = "rgba(15,23,42,0.85)";
-      drawRoundedRect(h.x + 12, h.y + 88, 120, 24, 8);
-      ctx.fill();
-      ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 13px Segoe UI";
-      ctx.textAlign = "center";
-      ctx.fillText(h.label, h.x + 72, h.y + 105);
-    });
+    drawCrosswalk(460, 395, 36, 130, true);
+    drawCrosswalk(920, 395, 36, 130, true);
+    drawCityBuildings(z.buildings, false);
     return;
   }
 
   const isW2 = state.zone === "world2";
-  // רקע העיר על כל המסך (עולם 1 או עולם 2 העתידני)
-  ctx.fillStyle = isW2 ? "#0f172a" : "#1e293b";
+  // קרקע ומדרכות עיר אמיתית
+  ctx.fillStyle = isW2 ? "#0b1120" : "#1e293b";
   ctx.fillRect(minX, minY, fullW, fullH);
 
-  // רחוב ראשי ומדרכות נמשכים מקצה לקצה
-  ctx.fillStyle = isW2 ? "#1e1b4b" : "#334155";
-  ctx.fillRect(minX, 196, fullW, 204);
+  // בלוקים ומדרכות
+  ctx.fillStyle = isW2 ? "#162038" : "#273549";
+  ctx.fillRect(0, 0, z.worldW, z.worldH);
 
-  // קווי כביש
+  // פארקים עירוניים ירוקים סביב הכיכר
+  ctx.fillStyle = isW2 ? "#0f2e3a" : "#14532d";
+  drawRoundedRect(695, 420, 415, 130, 18);
+  ctx.fill();
+  drawRoundedRect(1300, 420, 420, 130, 18);
+  ctx.fill();
+  drawRoundedRect(695, 1055, 415, 100, 18);
+  ctx.fill();
+  drawRoundedRect(1300, 1055, 420, 100, 18);
+  ctx.fill();
+
+  // שדרות ורחובות ראשיים (אופקיים + אנכיים כמו בעיר אמיתית!)
+  const roadColor = isW2 ? "#1e1b4b" : "#334155";
+  const curbColor = isW2 ? "#38bdf8" : "#64748b";
+  const hRoads = [
+    { y: 260, h: 130 },
+    { y: 720, h: 160 },
+    { y: 1180, h: 130 }
+  ];
+  const vRoads = [
+    { x: 520, w: 140 },
+    { x: 1130, w: 140 },
+    { x: 1740, w: 140 }
+  ];
+
+  // שפת מדרכה
+  ctx.fillStyle = curbColor;
+  hRoads.forEach((r) => ctx.fillRect(0, r.y - 6, z.worldW, r.h + 12));
+  vRoads.forEach((r) => ctx.fillRect(r.x - 6, 0, r.w + 12, z.worldH));
+
+  // אספלט הכבישים
+  ctx.fillStyle = roadColor;
+  hRoads.forEach((r) => ctx.fillRect(0, r.y, z.worldW, r.h));
+  vRoads.forEach((r) => ctx.fillRect(r.x, 0, r.w, z.worldH));
+
+  // קווי הפרדה על הכבישים
   ctx.strokeStyle = isW2 ? "#38bdf8" : "#facc15";
-  ctx.setLineDash([24, 18]);
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(minX, 298);
-  ctx.lineTo(minX + fullW, 298);
-  ctx.stroke();
+  ctx.setLineDash([28, 22]);
+  ctx.lineWidth = 3.5;
+  hRoads.forEach((r) => {
+    ctx.beginPath();
+    ctx.moveTo(20, r.y + r.h / 2);
+    ctx.lineTo(z.worldW - 20, r.y + r.h / 2);
+    ctx.stroke();
+  });
+  vRoads.forEach((r) => {
+    ctx.beginPath();
+    ctx.moveTo(r.x + r.w / 2, 20);
+    ctx.lineTo(r.x + r.w / 2, z.worldH - 20);
+    ctx.stroke();
+  });
   ctx.setLineDash([]);
 
-  // כיכר מרכזית יפה
-  ctx.fillStyle = isW2 ? "rgba(56, 189, 248, 0.14)" : "rgba(148, 163, 184, 0.16)";
+  // מעברי חצייה בצמתים
+  for (const hr of hRoads) {
+    for (const vr of vRoads) {
+      drawCrosswalk(vr.x - 36, hr.y + 8, 28, hr.h - 16, true);
+      drawCrosswalk(vr.x + vr.w + 8, hr.y + 8, 28, hr.h - 16, true);
+      drawCrosswalk(vr.x + 8, hr.y - 36, vr.w - 16, 28, false);
+      drawCrosswalk(vr.x + 8, hr.y + hr.h + 8, vr.w - 16, 28, false);
+    }
+  }
+
+  // כיכר מרכזית גדולה ומרשימה
+  ctx.fillStyle = isW2 ? "rgba(56, 189, 248, 0.16)" : "rgba(148, 163, 184, 0.2)";
   ctx.beginPath();
-  ctx.arc(CANVAS_W / 2, 298, 66, 0, Math.PI * 2);
+  ctx.arc(1200, 800, 96, 0, Math.PI * 2);
   ctx.fill();
-  ctx.strokeStyle = isW2 ? "#38bdf8" : "rgba(250, 204, 21, 0.45)";
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = isW2 ? "#38bdf8" : "rgba(250, 204, 21, 0.55)";
+  ctx.lineWidth = 4;
   ctx.stroke();
 
-  // שלט רחוב במרכז הכיכר
-  ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-  drawRoundedRect(CANVAS_W / 2 - 78, 283, 156, 30, 10);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.9)";
+  drawRoundedRect(1200 - 95, 784, 190, 32, 10);
   ctx.fill();
   ctx.fillStyle = isW2 ? "#7dd3fc" : "#fef08a";
-  ctx.font = "bold 14px Segoe UI";
+  ctx.font = "bold 15px Segoe UI";
   ctx.textAlign = "center";
-  ctx.fillText(isW2 ? "כיכר עיר העתיד" : "כיכר עיר הגיבורים", CANVAS_W / 2, 303);
+  ctx.fillText(isW2 ? "כיכר עיר העתיד" : "כיכר עיר הגיבורים", 1200, 805);
 
-  // פינה סודית חשוכה למכונאי הסודי
-  ctx.fillStyle = "rgba(3, 7, 18, 0.62)";
-  drawRoundedRect(810, 420, 140, 140, 16);
-  ctx.fill();
+  // סמטת המכונאי הסודי + שדה הגנה זוהר נגד רובוטים!
+  if (z.shelterZone) {
+    const s = z.shelterZone;
+    ctx.fillStyle = robotOutbreak.active ? "rgba(22, 163, 74, 0.22)" : "rgba(3, 7, 18, 0.58)";
+    drawRoundedRect(s.x, s.y, s.w, s.h, 20);
+    ctx.fill();
+    ctx.strokeStyle = robotOutbreak.active ? "#4ade80" : "rgba(168, 85, 247, 0.55)";
+    ctx.lineWidth = robotOutbreak.active ? 4 : 2;
+    ctx.setLineDash(robotOutbreak.active ? [] : [10, 8]);
+    ctx.stroke();
+    ctx.setLineDash([]);
 
-  // עצים / עמודי ניאון דקורטיביים
-  const spots = [
-    [35, 115], [35, 470], [932, 115], [270, 208], [710, 208], [295, 390]
+    ctx.fillStyle = robotOutbreak.active ? "#86efac" : "#d8b4fe";
+    ctx.font = "bold 14px Segoe UI";
+    ctx.textAlign = "center";
+    ctx.fillText(
+      robotOutbreak.active ? "🛡️ אזור מוגן מהרובוטים!" : "🛡️ מחסה המכונאי הסודי",
+      s.x + s.w / 2,
+      s.y + 24
+    );
+  }
+
+  // בניינים אמיתיים בעיר
+  drawCityBuildings(z.buildings || [], isW2);
+
+  // עצים ופנסי רחוב לאורך השדרות
+  const treeSpots = [
+    [720, 480], [820, 480], [1020, 480], [1380, 480], [1560, 480], [1680, 480],
+    [740, 1105], [960, 1105], [1420, 1105], [1660, 1105],
+    [480, 700], [480, 910], [1900, 700], [1900, 910]
   ];
-  spots.forEach(([tx, ty]) => {
+  treeSpots.forEach(([tx, ty]) => {
     ctx.fillStyle = isW2 ? "#06b6d4" : "#15803d";
     ctx.beginPath();
-    ctx.arc(tx, ty, 15, 0, Math.PI * 2);
+    ctx.arc(tx, ty, 17, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = isW2 ? "#67e8f9" : "#22c55e";
     ctx.beginPath();
-    ctx.arc(tx - 3, ty - 4, 9, 0, Math.PI * 2);
+    ctx.arc(tx - 4, ty - 4, 10, 0, Math.PI * 2);
     ctx.fill();
   });
 
   // הבהוב אדום עדין על כל המסך בזמן התפרצות רובוטים
-  if (robotOutbreak.active) {
-    const pulse = 0.08 + Math.sin(animTime * 9) * 0.06;
+  if (robotOutbreak.active && !isPlayerProtectedFromRobots()) {
+    const pulse = 0.06 + Math.sin(animTime * 9) * 0.05;
     ctx.fillStyle = `rgba(220, 38, 38, ${pulse})`;
     ctx.fillRect(minX, minY, fullW, fullH);
   }
@@ -2181,26 +2826,25 @@ function drawBooths() {
       ctx.textAlign = "center";
       ctx.fillText(b.emoji, cx, cy + 12);
     } else if (b.isSecretDoor) {
-      // דלת סתרים זוהרת לעולם הבא!
-      ctx.save();
-      ctx.shadowColor = "#facc15";
-      ctx.shadowBlur = 18 + Math.sin(animTime * 5) * 6;
+      // דלת סתרים זוהרת לעולם הבא! (ללא shadowBlur כבד לביצועים חלקים)
+      ctx.fillStyle = "rgba(250, 204, 21, 0.28)";
+      drawRoundedRect(b.x - 6, b.y - 6, b.w + 12, b.h + 12, 18);
+      ctx.fill();
       ctx.fillStyle = "#78350f";
       drawRoundedRect(b.x, b.y, b.w, b.h, 14);
       ctx.fill();
       ctx.strokeStyle = "#fde047";
       ctx.lineWidth = 3;
       ctx.stroke();
-      ctx.restore();
       ctx.font = "26px Segoe UI";
       ctx.textAlign = "center";
-      ctx.fillText("🚪", b.x + b.w / 2, b.y + 34);
+      ctx.fillText("🚪", b.x + b.w / 2, b.y + 38);
     } else {
       // גוף הדוכן
-      ctx.save();
       if (isNear && !isClosed) {
-        ctx.shadowColor = "#facc15";
-        ctx.shadowBlur = 16;
+        ctx.fillStyle = "rgba(250, 204, 21, 0.22)";
+        drawRoundedRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10, 18);
+        ctx.fill();
       }
       ctx.fillStyle = isClosed ? "#334155" : b.isSecret ? "#3b0764" : "#1e293b";
       drawRoundedRect(b.x, b.y, b.w, b.h, 14);
@@ -2208,7 +2852,6 @@ function drawBooths() {
       ctx.lineWidth = isNear ? 3 : 2;
       ctx.strokeStyle = isClosed ? "#ef4444" : isNear ? "#facc15" : b.color;
       ctx.stroke();
-      ctx.restore();
 
       // גגון מפוספס של הדוכן
       ctx.fillStyle = isClosed ? "#475569" : b.color;
@@ -2257,57 +2900,172 @@ function drawBooths() {
   }
 }
 
-function drawStreetPeople() {
-  for (const npc of streetPeople) {
-    const bob = Math.sin(animTime * 6 + npc.x * 0.05) * 2;
-    // צל
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
-    ctx.beginPath();
-    ctx.ellipse(npc.x, npc.y + 18, 14, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
+// ציור דמות אנושית אמיתית עם ראש, שיער, גוף, ידיים ורגליים זזות!
+function drawHumanCharacter(x, y, opts) {
+  const {
+    shirtColor = "#38bdf8",
+    trimColor = "#0284c7",
+    pantsColor = "#1e293b",
+    skinColor = "#fcd5b4",
+    hairColor = "#27272a",
+    facing = 1,
+    walking = false,
+    walkPhase = 0,
+    isNinja = false,
+    headbandColor = null,
+    weaponEmoji = null,
+    scale = 1
+  } = opts;
 
-    // גוף
-    ctx.fillStyle = npc.color;
-    ctx.beginPath();
-    ctx.arc(npc.x, npc.y + bob, 14, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#fff";
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
+  const swing = walking ? Math.sin(walkPhase) * 6 : 0;
+  const bob = walking ? Math.abs(Math.sin(walkPhase)) * -2.5 : Math.sin(animTime * 3 + x * 0.02) * 1;
 
-    ctx.font = "18px Segoe UI";
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // צל על הקרקע
+  ctx.fillStyle = "rgba(0,0,0,0.38)";
+  ctx.beginPath();
+  ctx.ellipse(0, 22, 15, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // רגליים נעות
+  ctx.strokeStyle = pantsColor;
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-4, 7 + bob);
+  ctx.lineTo(-5 - swing * 0.7, 20);
+  ctx.moveTo(4, 7 + bob);
+  ctx.lineTo(5 + swing * 0.7, 20);
+  ctx.stroke();
+
+  // נעליים
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  ctx.arc(-5 - swing * 0.7, 20, 3.2, 0, Math.PI * 2);
+  ctx.arc(5 + swing * 0.7, 20, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // גוף / חולצה / חליפת לחימה
+  ctx.fillStyle = shirtColor;
+  drawRoundedRect(-10, -8 + bob, 20, 18, 6);
+  ctx.fill();
+  ctx.strokeStyle = trimColor;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // חגורה
+  ctx.fillStyle = trimColor;
+  ctx.fillRect(-10, 4 + bob, 20, 3.5);
+
+  // ידיים נעות
+  ctx.strokeStyle = isNinja ? shirtColor : skinColor;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.moveTo(-10, -4 + bob);
+  ctx.lineTo(-14, 5 + swing * 0.5 + bob);
+  ctx.moveTo(10, -4 + bob);
+  ctx.lineTo(14, 5 - swing * 0.5 + bob);
+  ctx.stroke();
+
+  // ראש
+  ctx.fillStyle = isNinja ? "#1e293b" : skinColor;
+  ctx.beginPath();
+  ctx.arc(0, -17 + bob, 10.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(0,0,0,0.25)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  if (isNinja) {
+    // פס עיניים של נינג'ה
+    ctx.fillStyle = skinColor;
+    drawRoundedRect(-7, -20 + bob, 14, 5.5, 2.5);
+    ctx.fill();
+  } else {
+    // שיער
+    ctx.fillStyle = hairColor;
+    ctx.beginPath();
+    ctx.arc(0, -20 + bob, 10.5, Math.PI, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // סרט ראש ללוחמים
+  if (headbandColor) {
+    ctx.fillStyle = headbandColor;
+    ctx.fillRect(-10, -22 + bob, 20, 3.5);
+  }
+
+  // עיניים
+  const eyeOff = facing * 2;
+  ctx.fillStyle = "#0f172a";
+  ctx.beginPath();
+  ctx.arc(-3 + eyeOff, -17.5 + bob, 1.5, 0, Math.PI * 2);
+  ctx.arc(3 + eyeOff, -17.5 + bob, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // נשק ביד
+  if (weaponEmoji) {
+    ctx.font = "19px Segoe UI";
     ctx.textAlign = "center";
-    ctx.fillText(npc.emoji, npc.x, npc.y + 6 + bob);
+    ctx.fillText(weaponEmoji, facing * 20, 4 + bob);
+  }
 
-    // שלט שם קטן בעברית (ירוק לשחקן, אפור לתושב שאינו שחקן)
+  ctx.restore();
+}
+
+function drawStreetPeople() {
+  const skinTones = ["#fcd5b4", "#f1c27d", "#e0ac69", "#c68642"];
+  const hairColors = ["#1e1b18", "#5c3a21", "#b45309", "#334155"];
+
+  for (let i = 0; i < streetPeople.length; i++) {
+    const npc = streetPeople[i];
+    const walking = Math.abs(npc.vx) > 0.05;
+    drawHumanCharacter(npc.x, npc.y, {
+      shirtColor: npc.color,
+      trimColor: npc.isPlayer ? "#ffffff" : "#94a3b8",
+      pantsColor: i % 2 === 0 ? "#1e293b" : "#334155",
+      skinColor: skinTones[i % skinTones.length],
+      hairColor: hairColors[i % hairColors.length],
+      facing: npc.vx >= 0 ? 1 : -1,
+      walking,
+      walkPhase: animTime * 9 + i * 1.7,
+      isNinja: npc.emoji === "🥷",
+      headbandColor: npc.isPlayer ? npc.color : null,
+      scale: 0.95
+    });
+
+    // שלט שם קטן בעברית (ירוק לשחקן, אפור לתושב)
     ctx.fillStyle = npc.isPlayer ? "rgba(6, 78, 59, 0.9)" : "rgba(15,23,42,0.82)";
-    drawRoundedRect(npc.x - 52, npc.y - 31 + bob, 104, 16, 6);
+    drawRoundedRect(npc.x - 52, npc.y - 45, 104, 16, 6);
     ctx.fill();
     ctx.fillStyle = npc.isPlayer ? "#6ee7b7" : "#cbd5e1";
     ctx.font = "bold 10px Segoe UI";
+    ctx.textAlign = "center";
     const label = npc.isPlayer ? "🟢 " + npc.name.replace("שחקן: ", "") : "תושב";
-    ctx.fillText(label, npc.x, npc.y - 19 + bob);
+    ctx.fillText(label, npc.x, npc.y - 33);
   }
 
   // ציור שחקנים אמיתיים מחוברים מחלונות/טאבים אחרים בזמן אמת!
   Object.values(livePlayers).forEach((lp) => {
     if (lp.zone !== state.zone) return;
-    ctx.fillStyle = lp.color || "#22c55e";
-    ctx.beginPath();
-    ctx.arc(lp.x, lp.y, 16, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#4ade80";
-    ctx.lineWidth = 2.5;
-    ctx.stroke();
-    ctx.font = "20px Segoe UI";
-    ctx.textAlign = "center";
-    ctx.fillText(lp.emoji || "🧑", lp.x, lp.y + 7);
+    drawHumanCharacter(lp.x, lp.y, {
+      shirtColor: lp.color || "#22c55e",
+      trimColor: "#4ade80",
+      walking: true,
+      walkPhase: animTime * 9,
+      headbandColor: "#4ade80",
+      scale: 1.02
+    });
     ctx.fillStyle = "rgba(6, 78, 59, 0.95)";
-    drawRoundedRect(lp.x - 48, lp.y - 34, 96, 17, 6);
+    drawRoundedRect(lp.x - 48, lp.y - 48, 96, 17, 6);
     ctx.fill();
     ctx.fillStyle = "#86efac";
     ctx.font = "bold 10px Segoe UI";
-    ctx.fillText("🟢 " + lp.name, lp.x, lp.y - 22);
+    ctx.textAlign = "center";
+    ctx.fillText("🟢 " + lp.name, lp.x, lp.y - 36);
   });
 }
 
@@ -2315,21 +3073,29 @@ function drawRobots() {
   if (!robotOutbreak.active) return;
   for (const r of robotOutbreak.robots) {
     const hover = Math.sin(animTime * 10 + r.x) * 3;
-    ctx.save();
-    ctx.shadowColor = "#ef4444";
-    ctx.shadowBlur = 16;
+    ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+    ctx.beginPath();
+    ctx.arc(r.x, r.y + hover, 28, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = "#7f1d1d";
     ctx.beginPath();
-    ctx.arc(r.x, r.y + hover, 20, 0, Math.PI * 2);
+    ctx.arc(r.x, r.y + hover, 21, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = "#fca5a5";
     ctx.lineWidth = 2.5;
     ctx.stroke();
-    ctx.restore();
 
-    ctx.font = "24px Segoe UI";
+    ctx.font = "23px Segoe UI";
     ctx.textAlign = "center";
     ctx.fillText("🤖", r.x, r.y + 8 + hover);
+
+    // תגית ברורה שניתן ללחוץ ולהילחם ברובוט!
+    ctx.fillStyle = "rgba(127, 29, 29, 0.94)";
+    drawRoundedRect(r.x - 48, r.y - 42 + hover, 96, 17, 6);
+    ctx.fill();
+    ctx.fillStyle = "#fecaca";
+    ctx.font = "bold 10px Segoe UI";
+    ctx.fillText("⚔️ לחץ לקרב!", r.x, r.y - 30 + hover);
   }
 }
 
@@ -2337,58 +3103,50 @@ function drawPlayer() {
   const styleObj = state.style ? FIGHTING_STYLES[state.style] : null;
   const outfit = OUTFITS.find((o) => o.id === state.equippedOutfit);
   const weapon = getEquippedWeaponObj();
-  const bob = Math.sin(animTime * 8) * 2;
 
   const bodyColor = outfit ? outfit.bodyColor : styleObj ? styleObj.outfitColor : "#38bdf8";
-  const trimColor = outfit ? outfit.trimColor : styleObj ? styleObj.accentColor : "#0284c7";
+  const trimColor = outfit ? outfit.trimColor : styleObj ? styleObj.accentColor : "#facc15";
 
   // הבהוב בזמן חסינות אחרי פגיעה
   if (robotOutbreak.invulnTimer > 0 && Math.floor(animTime * 16) % 2 === 0) {
-    ctx.globalAlpha = 0.5;
+    ctx.globalAlpha = 0.55;
   }
 
-  // צל
-  ctx.fillStyle = "rgba(0,0,0,0.45)";
-  ctx.beginPath();
-  ctx.ellipse(state.x, state.y + 22, 18, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // הילה למכונאי סודי או מגן רובוטים
-  if (state.secretUpgrades.includes("robot_shield") && robotOutbreak.active && !robotOutbreak.shieldUsedThisWave) {
-    ctx.strokeStyle = "#38bdf8";
+  // הילת מגן רובוטים או מחסה המכונאי הסודי
+  if (
+    (robotOutbreak.active && isPlayerProtectedFromRobots()) ||
+    (state.secretUpgrades.includes("robot_shield") && robotOutbreak.active && !robotOutbreak.shieldUsedThisWave)
+  ) {
+    ctx.strokeStyle = isPlayerProtectedFromRobots() ? "#4ade80" : "#38bdf8";
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(state.x, state.y + bob, 27, 0, Math.PI * 2);
+    ctx.arc(state.x, state.y - 4, 32, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // גוף השחקן
-  ctx.fillStyle = bodyColor;
-  ctx.beginPath();
-  ctx.arc(state.x, state.y + bob, 18, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = trimColor;
-  ctx.stroke();
-
-  // אימוג'י השחקן
-  ctx.font = "22px Segoe UI";
-  ctx.textAlign = "center";
-  ctx.fillText(outfit ? outfit.emoji : styleObj ? styleObj.emoji : "🧑", state.x, state.y + 8 + bob);
-
-  // הצגת הנשק המצויד ליד הדמות!
-  if (weapon) {
-    ctx.font = "20px Segoe UI";
-    ctx.fillText(weapon.emoji, state.x + state.facing * 23, state.y + 6 + bob);
-  }
+  drawHumanCharacter(state.x, state.y, {
+    shirtColor: bodyColor,
+    trimColor,
+    pantsColor: "#0f172a",
+    skinColor: "#fcd5b4",
+    hairColor: "#1e1b18",
+    facing: state.facing,
+    walking: playerMoving,
+    walkPhase: animTime * 13,
+    isNinja: state.style === "ninja",
+    headbandColor: styleObj ? trimColor : null,
+    weaponEmoji: weapon ? weapon.emoji : null,
+    scale: 1.12
+  });
 
   // תגית "אתה" מעל השחקן
-  ctx.fillStyle = "rgba(15,23,42,0.9)";
-  drawRoundedRect(state.x - 28, state.y - 38 + bob, 56, 18, 7);
+  ctx.fillStyle = "rgba(15,23,42,0.92)";
+  drawRoundedRect(state.x - 28, state.y - 52, 56, 18, 7);
   ctx.fill();
   ctx.fillStyle = "#facc15";
   ctx.font = "bold 11px Segoe UI";
-  ctx.fillText("אתה", state.x, state.y - 25 + bob);
+  ctx.textAlign = "center";
+  ctx.fillText("אתה", state.x, state.y - 39);
 
   ctx.globalAlpha = 1;
 }
@@ -2396,44 +3154,121 @@ function drawPlayer() {
 function drawTeleportOverlay() {
   if (teleportEffect <= 0) return;
   const alpha = Math.sin(teleportEffect * Math.PI);
-  const minX = -view.offsetX / view.scale;
-  const minY = -view.offsetY / view.scale;
   ctx.fillStyle = `rgba(56, 189, 248, ${alpha * 0.85})`;
-  ctx.fillRect(minX, minY, view.vw / view.scale, view.vh / view.scale);
+  ctx.fillRect(0, 0, view.vw, view.vh);
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 32px Segoe UI";
   ctx.textAlign = "center";
-  ctx.fillText("✨ משתגר... ✨", CANVAS_W / 2, CANVAS_H / 2);
+  ctx.fillText("✨ משתגר... ✨", view.vw / 2, view.vh / 2);
 }
 
-// ===== לולאת המשחק הראשית =====
+function drawMinimap() {
+  const z = getCurrentZone();
+  const mm = view.minimapRect;
+  const sx = mm.w / z.worldW;
+  const sy = mm.h / z.worldH;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+  drawRoundedRect(mm.x, mm.y, mm.w, mm.h, 12);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // בניינים במיני-מפה
+  ctx.fillStyle = "rgba(100, 116, 139, 0.55)";
+  for (const b of z.buildings || []) {
+    ctx.fillRect(mm.x + b.x * sx, mm.y + b.y * sy, Math.max(3, b.w * sx), Math.max(3, b.h * sy));
+  }
+
+  // מחסה המכונאי הסודי
+  if (z.shelterZone) {
+    const sh = z.shelterZone;
+    ctx.fillStyle = robotOutbreak.active ? "rgba(74, 222, 128, 0.45)" : "rgba(168, 85, 247, 0.35)";
+    ctx.fillRect(mm.x + sh.x * sx, mm.y + sh.y * sy, sh.w * sx, sh.h * sy);
+  }
+
+  // דוכנים
+  for (const b of getVisibleBooths()) {
+    ctx.fillStyle = b.isSecret ? "#c084fc" : b.color;
+    ctx.beginPath();
+    ctx.arc(mm.x + (b.x + b.w / 2) * sx, mm.y + (b.y + b.h / 2) * sy, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // רובוטים במיני-מפה
+  if (robotOutbreak.active) {
+    ctx.fillStyle = "#ef4444";
+    for (const r of robotOutbreak.robots) {
+      ctx.beginPath();
+      ctx.arc(mm.x + r.x * sx, mm.y + r.y * sy, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // מסגרת המצלמה הנוכחית
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(
+    mm.x + Math.max(0, camera.x) * sx,
+    mm.y + Math.max(0, camera.y) * sy,
+    Math.min(mm.w, (view.vw / view.zoom) * sx),
+    Math.min(mm.h, (view.vh / view.zoom) * sy)
+  );
+
+  // נקודת השחקן
+  ctx.fillStyle = "#facc15";
+  ctx.beginPath();
+  ctx.arc(mm.x + state.x * sx, mm.y + state.y * sy, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // כותרת קטנה
+  ctx.fillStyle = "rgba(226, 232, 240, 0.9)";
+  ctx.font = "bold 10px Segoe UI";
+  ctx.textAlign = "right";
+  ctx.fillText("🗺️ מפת העיר", mm.x + mm.w - 6, mm.y + 13);
+  ctx.restore();
+}
+
+// ===== לולאת המשחק הראשית (מוגנת מפני תקיעות!) =====
 let lastTs = performance.now();
 function loop(ts) {
-  const dt = Math.min(0.05, (ts - lastTs) / 1000);
-  lastTs = ts;
+  try {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000));
+    lastTs = ts;
 
-  update(dt);
+    update(dt);
 
-  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-  ctx.save();
-  ctx.translate(view.offsetX, view.offsetY);
-  ctx.scale(view.scale, view.scale);
+    ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+    ctx.save();
+    ctx.scale(view.zoom, view.zoom);
+    ctx.translate(-camera.x, -camera.y);
 
-  drawBackground();
-  drawBooths();
-  drawStreetPeople();
-  drawRobots();
-  drawPlayer();
-  drawTeleportOverlay();
+    drawBackground();
+    drawBooths();
+    drawStreetPeople();
+    drawRobots();
+    drawPlayer();
 
-  ctx.restore();
+    ctx.restore();
+
+    drawMinimap();
+    drawTeleportOverlay();
+  } catch (err) {
+    console.error("Game loop error recovered:", err);
+  }
 
   requestAnimationFrame(loop);
 }
 
 // אתחול המשחק
 spawnStreetPeople(state.zone);
-updateHUD();
 resizeCanvas();
+updateCamera(true);
+updateHUD();
 requestAnimationFrame(loop);
