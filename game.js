@@ -23,6 +23,7 @@ function createInitialState() {
     wins: 0,
     style: null, // null | "judo" | "capoeira" | "ninja"
     unlockedMoves: [BASE_MOVE.id],
+    moveLevels: {},
     ownedWeapons: [],
     equippedWeapon: null,
     ownedOutfits: [],
@@ -564,6 +565,7 @@ function loadGame() {
       const parsed = JSON.parse(raw);
       if (parsed) {
         const merged = Object.assign(createInitialState(), parsed);
+        if (!merged.moveLevels || typeof merged.moveLevels !== "object") merged.moveLevels = {};
         if (merged.hp <= 0) merged.hp = merged.maxHp;
         // מעבר חלק ממפה קטנה ישנה למפת העיר הגדולה החדשה
         if (!parsed.bigCityMigrated) {
@@ -623,11 +625,53 @@ function getPlayerMoveSpeed() {
   return speed;
 }
 
+const MAX_MOVE_LEVEL = 5;
+
+function getMoveLevel(moveId) {
+  if (!state.moveLevels) state.moveLevels = {};
+  return Math.max(1, Math.min(MAX_MOVE_LEVEL, state.moveLevels[moveId] || 1));
+}
+
+function getMoveUpgradeCost(move) {
+  const lvl = getMoveLevel(move.id);
+  return Math.round(35 + lvl * 25 + (move.price || 0) * 0.25);
+}
+
+function getEffectiveMove(move) {
+  const level = getMoveLevel(move.id);
+  return {
+    ...move,
+    level,
+    damage: move.damage + (level - 1) * 6,
+    staminaCost: Math.max(2, move.staminaCost - Math.floor((level - 1) / 2))
+  };
+}
+
+function upgradeMoveById(moveId) {
+  let baseMove = moveId === BASE_MOVE.id ? BASE_MOVE : null;
+  if (!baseMove && state.style && FIGHTING_STYLES[state.style]) {
+    baseMove = FIGHTING_STYLES[state.style].moves.find((x) => x.id === moveId) || null;
+  }
+  if (!baseMove) return false;
+  const lvl = getMoveLevel(moveId);
+  if (lvl >= MAX_MOVE_LEVEL) return false;
+  const cost = getMoveUpgradeCost(baseMove);
+  if (state.coins < cost) return false;
+
+  state.coins -= cost;
+  if (!state.moveLevels) state.moveLevels = {};
+  state.moveLevels[moveId] = lvl + 1;
+  SoundFX.win();
+  showToast(`⬆️ ${baseMove.name} שודרג לרמה ${lvl + 1}! (+6 נזק!)`);
+  updateHUD();
+  return true;
+}
+
 function getPlayerMoves() {
-  const list = [BASE_MOVE];
+  const list = [getEffectiveMove(BASE_MOVE)];
   if (state.style && FIGHTING_STYLES[state.style]) {
     FIGHTING_STYLES[state.style].moves.forEach((m) => {
-      if (state.unlockedMoves.includes(m.id)) list.push(m);
+      if (state.unlockedMoves.includes(m.id)) list.push(getEffectiveMove(m));
     });
   }
   return list;
@@ -1223,33 +1267,43 @@ function openDojoModal() {
   }
 
   const styleObj = FIGHTING_STYLES[state.style];
-  const moveCards = styleObj.moves
-    .map((m) => {
-      const owned = state.unlockedMoves.includes(m.id);
-      const canBuy = state.coins >= m.price;
+  const allDojoMoves = [BASE_MOVE, ...styleObj.moves];
+  const moveCards = allDojoMoves
+    .map((rawM) => {
+      const owned = rawM.id === BASE_MOVE.id || state.unlockedMoves.includes(rawM.id);
+      const eff = getEffectiveMove(rawM);
+      const canBuy = state.coins >= rawM.price;
+      const upCost = getMoveUpgradeCost(rawM);
+      const canUpgrade = eff.level < MAX_MOVE_LEVEL && state.coins >= upCost;
+
+      let btnHtml = "";
+      if (!owned) {
+        btnHtml = `<button class="action-btn orange" data-buy-move="${rawM.id}" ${canBuy ? "" : "disabled"}>💵 קנה ב-${rawM.price} ₪</button>`;
+      } else if (eff.level >= MAX_MOVE_LEVEL) {
+        btnHtml = `<button class="action-btn green" disabled>👑 רמה מקסימלית (${MAX_MOVE_LEVEL})!</button>`;
+      } else {
+        btnHtml = `<button class="action-btn purple" data-upgrade-move="${rawM.id}" ${canUpgrade ? "" : "disabled"}>⬆️ שדרג לרמה ${eff.level + 1} (+6 נזק) • ${upCost} ₪</button>`;
+      }
+
       return `
         <div class="game-card ${owned ? "owned" : ""}">
-          <div class="card-emoji">${m.emoji}</div>
-          <div class="card-title">${m.name}</div>
-          <div class="card-desc">${m.desc}</div>
+          <div class="card-emoji">${rawM.emoji}</div>
+          <div class="card-title">${rawM.name}${owned ? ` <span style="color:#facc15; font-size:13px;">(⭐ רמה ${eff.level})</span>` : ""}</div>
+          <div class="card-desc">${rawM.desc}</div>
           <div class="card-meta">
-            <span class="badge">💥 נזק: ${m.damage}</span>
-            <span class="badge">⚡ סיבולת: ${m.staminaCost}</span>
+            <span class="badge">💥 נזק: ${eff.damage}</span>
+            <span class="badge">⚡ סיבולת: ${eff.staminaCost}</span>
           </div>
-          ${
-            owned
-              ? `<button class="action-btn green" disabled>✅ נרכש ומוכן לקרב</button>`
-              : `<button class="action-btn orange" data-buy-move="${m.id}" ${canBuy ? "" : "disabled"}>💵 קנה ב-${m.price} ₪</button>`
-          }
+          ${btnHtml}
         </div>
       `;
     })
     .join("");
 
-  openModal(`${styleObj.emoji} חנות מהלכי ${styleObj.shortName}`, `
+  openModal(`${styleObj.emoji} מהלכים ופעלולים — ${styleObj.shortName}`, `
     <div class="intro-box">
-      אתה <strong>${styleObj.name}</strong>! כאן קונים את כל המהלכים של ${styleObj.shortName}.
-      כסף זמין: <strong>${state.coins} ₪</strong>
+      אתה <strong>${styleObj.name}</strong>! כאן קונים מהלכים חדשים וגם <strong>משדרגים פעלולים קיימים עד רמה ${MAX_MOVE_LEVEL}</strong>!
+      <br/>כסף זמין: <strong>${state.coins} ₪</strong>
     </div>
     <div class="card-grid">${moveCards}</div>
   `);
@@ -1262,9 +1316,18 @@ function openDojoModal() {
       state.coins -= m.price;
       state.unlockedMoves.push(m.id);
       SoundFX.coin();
-      showToast(`✨ למדת מהלך חדש: ${m.name}!`);
+      showToast(`✨ למדת פעלול חדש: ${m.name}!`);
       updateHUD();
       openDojoModal();
+    };
+  });
+
+  modalBody.querySelectorAll("[data-upgrade-move]").forEach((btn) => {
+    btn.onclick = () => {
+      const mid = btn.getAttribute("data-upgrade-move");
+      if (upgradeMoveById(mid)) {
+        openDojoModal();
+      }
     };
   });
 }
@@ -1868,7 +1931,7 @@ function startBattle(opponent) {
         const disabled = busy || state.stamina < m.staminaCost;
         return `
           <button class="move-btn" data-use-move="${m.id}" ${disabled ? "disabled" : ""}>
-            <span class="move-name">${m.emoji} ${m.name}</span>
+            <span class="move-name">${m.emoji} ${m.name}${m.level > 1 ? ` (⭐${m.level})` : ""}</span>
             <span class="move-stats">💥 ${m.damage + wBonus} נזק | ⚡ ${m.staminaCost} סיבולת</span>
           </button>
         `;
@@ -2063,41 +2126,66 @@ function startBattle(opponent) {
   renderBattle();
 }
 
-// ===== 10. תיק ציוד ומהלכים =====
+// ===== 10. תיק ציוד ופעלולים (כולל שדרוג פעלולים ישירות מהתיק!) =====
 function openBagModal() {
   const moves = getPlayerMoves();
   const w = getEquippedWeaponObj();
   const o = OUTFITS.find((x) => x.id === state.equippedOutfit);
 
-  openModal("🎒 הציוד והמהלכים שלי", `
+  openModal("🎒 הציוד והפעלולים שלי", `
     <div class="intro-box">
       <strong>סגנון:</strong> ${state.style ? FIGHTING_STYLES[state.style].name : "בן אדם רגיל"} |
       <strong>נשק מצויד:</strong> ${w ? `${w.emoji} ${w.name} (+${w.bonusDmg} נזק)` : "ללא"} |
       <strong>תלבושת:</strong> ${o ? `${o.emoji} ${o.name}` : "רגילה"} |
-      <strong>מכונאי סודי:</strong> ${state.isSecretMechanic ? "כן 🔧" : "עדיין לא"}
+      <strong>כסף זמין:</strong> <span style="color:#facc15; font-weight:800;">${state.coins} ₪</span>
     </div>
-    <div class="section-heading">⚡ המהלכים שלך (${moves.length})</div>
+    <div class="section-heading">⚡ הפעלולים והמהלכים שלך (${moves.length}) — אפשר לשדרג כאן!</div>
     <div class="card-grid">
       ${moves
-        .map(
-          (m) => `
-          <div class="game-card owned">
-            <div class="card-emoji">${m.emoji}</div>
-            <div class="card-title">${m.name}</div>
-            <div class="card-desc">${m.desc}</div>
-            <div class="card-meta">
-              <span class="badge">💥 ${m.damage} נזק</span>
-              <span class="badge">⚡ ${m.staminaCost} סיבולת</span>
+        .map((m) => {
+          const upCost = getMoveUpgradeCost(m);
+          const canUp = m.level < MAX_MOVE_LEVEL && state.coins >= upCost;
+          const upBtn =
+            m.level >= MAX_MOVE_LEVEL
+              ? `<button class="action-btn green" disabled>👑 רמה מקסימלית (${MAX_MOVE_LEVEL})!</button>`
+              : `<button class="action-btn purple" data-bag-upgrade="${m.id}" ${canUp ? "" : "disabled"}>⬆️ שדרג לרמה ${m.level + 1} (+6 נזק) • ${upCost} ₪</button>`;
+          return `
+            <div class="game-card owned">
+              <div class="card-emoji">${m.emoji}</div>
+              <div class="card-title">${m.name} <span style="color:#facc15; font-size:13px;">(⭐ רמה ${m.level})</span></div>
+              <div class="card-desc">${m.desc}</div>
+              <div class="card-meta">
+                <span class="badge">💥 ${m.damage} נזק</span>
+                <span class="badge">⚡ ${m.staminaCost} סיבולת</span>
+              </div>
+              ${upBtn}
             </div>
-          </div>
-        `
-        )
+          `;
+        })
         .join("")}
     </div>
   `);
+
+  modalBody.querySelectorAll("[data-bag-upgrade]").forEach((btn) => {
+    btn.onclick = () => {
+      const mid = btn.getAttribute("data-bag-upgrade");
+      if (upgradeMoveById(mid)) {
+        openBagModal();
+      }
+    };
+  });
 }
 
 // ===== כפתורי ה-HUD =====
+const btnFocusSearch = document.getElementById("btn-focus-search");
+if (btnFocusSearch && placeSearchInput) {
+  btnFocusSearch.onclick = () => {
+    SoundFX.click();
+    if (modalOpen) closeModal();
+    placeSearchInput.focus();
+    renderPlaceSearchDropdown();
+  };
+}
 document.getElementById("btn-bag").onclick = () => {
   SoundFX.click();
   openBagModal();

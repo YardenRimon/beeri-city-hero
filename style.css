@@ -293,13 +293,13 @@ body {
 .place-search-box {
   display: flex;
   align-items: center;
-  gap: 6px;
-  background: rgba(15, 23, 42, 0.9);
+  gap: 8px;
+  background: rgba(15, 23, 42, 0.95);
   backdrop-filter: blur(10px);
-  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  border: 2px solid #facc15;
   border-radius: 999px;
-  padding: 5px 12px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  padding: 7px 14px;
+  box-shadow: 0 6px 22px rgba(250, 204, 21, 0.28), 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 
 .place-search-box:focus-within {
