@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>גיבור העיר - הבסיס</title>
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <div id="app">
@@ -94,9 +94,17 @@
       <!-- Interaction Prompt -->
       <button id="interact-btn" class="hidden">✨ לחץ רווח או כאן לכניסה</button>
 
+      <!-- Movable On-Screen Virtual Joystick -->
+      <div id="joystick-wrap" aria-label="ג'ויסטיק לתנועה">
+        <button id="joystick-move-handle" type="button" title="גרור כדי להזיז את הג'ויסטיק למקום נוח על המסך">✥ הזז</button>
+        <div id="joystick-base">
+          <div id="joystick-knob"></div>
+        </div>
+      </div>
+
       <!-- Quick Controls Floating Pill -->
       <div id="controls-bar">
-        <span class="controls-tip">תזוזה: חצים / WASD או קליק על המפה • כניסה לדוכן: רווח / E או קליק על הדוכן</span>
+        <span class="controls-tip">תזוזה: ג'ויסטיק (אפשר להזיז אותו עם ✥), גרירת אצבע או חצים • כניסה: לחיצה או רווח</span>
       </div>
     </main>
 
@@ -115,8 +123,8 @@
     <div id="toast-container"></div>
   </div>
 
-  <script src="data.js?v=4"></script>
-  <script src="sound.js?v=4"></script>
-  <script src="game.js?v=4"></script>
+  <script src="data.js?v=5"></script>
+  <script src="sound.js?v=5"></script>
+  <script src="game.js?v=5"></script>
 </body>
 </html>

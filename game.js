@@ -70,10 +70,34 @@ const modalTitle = document.getElementById("modal-title");
 const modalBody = document.getElementById("modal-body");
 const modalClose = document.getElementById("modal-close");
 const toastContainer = document.getElementById("toast-container");
+const joystickWrap = document.getElementById("joystick-wrap");
+const joystickBase = document.getElementById("joystick-base");
+const joystickKnob = document.getElementById("joystick-knob");
+const joystickMoveHandle = document.getElementById("joystick-move-handle");
+const JOYSTICK_POS_KEY = "city_hero_joystick_pos_v1";
+const joystickState = {
+  active: false,
+  pointerId: null,
+  dx: 0,
+  dy: 0,
+  repositioning: false,
+  repoPointerId: null,
+  repoOffsetX: 0,
+  repoOffsetY: 0
+};
 
 // מצב ריצה בזמן אמת (לא נשמר ב-localStorage)
 const keys = {};
 let moveTarget = null;
+const pointerFollow = {
+  active: false,
+  pointerId: null,
+  screenX: 0,
+  screenY: 0,
+  startX: 0,
+  startY: 0,
+  dragged: false
+};
 let modalOpen = false;
 let modalLocked = false;
 let inSecretMechanicModal = false;
@@ -89,6 +113,13 @@ let playerMoving = false;
 
 function clearAllKeys() {
   for (const k of Object.keys(keys)) keys[k] = false;
+  pointerFollow.active = false;
+  pointerFollow.pointerId = null;
+  joystickState.active = false;
+  joystickState.pointerId = null;
+  joystickState.dx = 0;
+  joystickState.dy = 0;
+  if (joystickKnob) joystickKnob.style.transform = "translate(0px, 0px)";
 }
 window.addEventListener("blur", clearAllKeys);
 
@@ -2213,12 +2244,7 @@ window.addEventListener("keyup", (e) => {
   keys[e.key] = false;
 });
 
-canvas.addEventListener("click", (e) => {
-  if (modalOpen) return;
-  const rect = canvas.getBoundingClientRect();
-  const sx = e.clientX - rect.left;
-  const sy = e.clientY - rect.top;
-
+function handleCanvasTap(sx, sy) {
   // לחיצה על המיני-מפה מנווטת את השחקן ישירות לשם!
   const mm = view.minimapRect;
   if (sx >= mm.x && sx <= mm.x + mm.w && sy >= mm.y && sy <= mm.y + mm.h) {
@@ -2235,7 +2261,7 @@ canvas.addEventListener("click", (e) => {
   // בדיקת לחיצה על רובוט כדי להילחם בו!
   if (robotOutbreak.active) {
     for (const r of robotOutbreak.robots) {
-      if (Math.hypot(cx - r.x, cy - r.y) < 38) {
+      if (Math.hypot(cx - r.x, cy - r.y) < 42) {
         startRobotBattle(r);
         return;
       }
@@ -2247,7 +2273,7 @@ canvas.addEventListener("click", (e) => {
   for (const b of booths) {
     if (cx >= b.x && cx <= b.x + b.w && cy >= b.y - 26 && cy <= b.y + b.h) {
       const dist = Math.hypot(state.x - (b.x + b.w / 2), state.y - (b.y + b.h / 2));
-      if (dist < 155) {
+      if (dist < 175) {
         handleInteraction({ isNpc: false, booth: b });
       } else {
         moveTarget = { x: b.x + b.w / 2, y: b.y + b.h / 2, autoOpen: { isNpc: false, booth: b } };
@@ -2259,11 +2285,11 @@ canvas.addEventListener("click", (e) => {
   // בדיקת לחיצה על בניין או בית כדי להיכנס אליו!
   const z = getCurrentZone();
   for (const b of z.buildings || []) {
-    if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h + 10) {
+    if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h + 12) {
       const doorX = b.x + b.w / 2;
       const doorY = b.y + b.h + 24;
       const dist = Math.hypot(state.x - doorX, state.y - doorY);
-      if (dist < 110) {
+      if (dist < 130) {
         enterBuilding(b);
       } else {
         moveTarget = { x: doorX, y: doorY, autoOpen: { isBuilding: true, building: b } };
@@ -2274,9 +2300,9 @@ canvas.addEventListener("click", (e) => {
 
   // בדיקת לחיצה על איש ברחוב
   for (const npc of streetPeople) {
-    if (Math.hypot(cx - npc.x, cy - npc.y) < 34) {
+    if (Math.hypot(cx - npc.x, cy - npc.y) < 38) {
       const dist = Math.hypot(state.x - npc.x, state.y - npc.y);
-      if (dist < 105) {
+      if (dist < 120) {
         handleInteraction({ isNpc: true, npc });
       } else {
         moveTarget = { x: npc.x, y: npc.y, autoOpen: { isNpc: true, npc } };
@@ -2284,8 +2310,187 @@ canvas.addEventListener("click", (e) => {
       return;
     }
   }
+}
 
-  moveTarget = { x: cx, y: cy, autoOpen: null };
+// שליטה רציפה עם האצבע / עכבר: השחקן עוקב אחרי האצבע שלך בזמן אמת!
+canvas.addEventListener("pointerdown", (e) => {
+  if (modalOpen) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+
+  moveTarget = null;
+  pointerFollow.active = true;
+  pointerFollow.pointerId = e.pointerId;
+  pointerFollow.screenX = sx;
+  pointerFollow.screenY = sy;
+  pointerFollow.startX = sx;
+  pointerFollow.startY = sy;
+  pointerFollow.dragged = false;
+  try {
+    canvas.setPointerCapture(e.pointerId);
+  } catch (err) {}
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  if (!pointerFollow.active || modalOpen) return;
+  const rect = canvas.getBoundingClientRect();
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  pointerFollow.screenX = sx;
+  pointerFollow.screenY = sy;
+  if (Math.hypot(sx - pointerFollow.startX, sy - pointerFollow.startY) > 10) {
+    pointerFollow.dragged = true;
+  }
+});
+
+function stopPointerFollow(e) {
+  if (!pointerFollow.active) return;
+  const wasDragged = pointerFollow.dragged;
+  const sx = pointerFollow.screenX;
+  const sy = pointerFollow.screenY;
+  pointerFollow.active = false;
+  pointerFollow.pointerId = null;
+  try {
+    if (e && e.pointerId != null) canvas.releasePointerCapture(e.pointerId);
+  } catch (err) {}
+
+  // לחיצה קצרה על דוכן / בניין / איש / רובוט / מיני-מפה — מפעילה אינטראקציה
+  if (!wasDragged && !modalOpen) {
+    handleCanvasTap(sx, sy);
+  }
+}
+
+canvas.addEventListener("pointerup", stopPointerFollow);
+// ===== ג'ויסטיק וירטואלי על המסך + אפשרות להזיז אותו לכל מקום! =====
+function clampJoystickToScreen(left, top) {
+  if (!joystickWrap) return { left, top };
+  const w = joystickWrap.offsetWidth || 120;
+  const h = joystickWrap.offsetHeight || 140;
+  return {
+    left: Math.max(8, Math.min(window.innerWidth - w - 8, left)),
+    top: Math.max(8, Math.min(window.innerHeight - h - 8, top))
+  };
+}
+
+function applySavedJoystickPosition() {
+  if (!joystickWrap) return;
+  try {
+    const raw = localStorage.getItem(JOYSTICK_POS_KEY);
+    if (raw) {
+      const pos = JSON.parse(raw);
+      if (typeof pos.left === "number" && typeof pos.top === "number") {
+        const clamped = clampJoystickToScreen(pos.left, pos.top);
+        joystickWrap.style.left = `${clamped.left}px`;
+        joystickWrap.style.top = `${clamped.top}px`;
+        joystickWrap.style.bottom = "auto";
+        joystickWrap.style.right = "auto";
+      }
+    }
+  } catch (e) {}
+}
+
+function updateJoystickVector(clientX, clientY) {
+  if (!joystickBase || !joystickKnob) return;
+  const rect = joystickBase.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const maxR = rect.width * 0.36;
+  let vx = clientX - cx;
+  let vy = clientY - cy;
+  const dist = Math.hypot(vx, vy);
+  if (dist > maxR) {
+    vx = (vx / dist) * maxR;
+    vy = (vy / dist) * maxR;
+  }
+  joystickKnob.style.transform = `translate(${vx}px, ${vy}px)`;
+  joystickState.dx = Math.abs(vx) < 4 ? 0 : vx / maxR;
+  joystickState.dy = Math.abs(vy) < 4 ? 0 : vy / maxR;
+}
+
+if (joystickBase) {
+  joystickBase.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    if (modalOpen) return;
+    moveTarget = null;
+    pointerFollow.active = false;
+    joystickState.active = true;
+    joystickState.pointerId = e.pointerId;
+    try {
+      joystickBase.setPointerCapture(e.pointerId);
+    } catch (err) {}
+    updateJoystickVector(e.clientX, e.clientY);
+  });
+
+  joystickBase.addEventListener("pointermove", (e) => {
+    if (!joystickState.active || e.pointerId !== joystickState.pointerId) return;
+    e.stopPropagation();
+    updateJoystickVector(e.clientX, e.clientY);
+  });
+
+  const endJoystick = (e) => {
+    if (!joystickState.active || (e && e.pointerId !== joystickState.pointerId)) return;
+    joystickState.active = false;
+    joystickState.pointerId = null;
+    joystickState.dx = 0;
+    joystickState.dy = 0;
+    if (joystickKnob) joystickKnob.style.transform = "translate(0px, 0px)";
+    try {
+      if (e && e.pointerId != null) joystickBase.releasePointerCapture(e.pointerId);
+    } catch (err) {}
+  };
+  joystickBase.addEventListener("pointerup", endJoystick);
+  joystickBase.addEventListener("pointercancel", endJoystick);
+}
+
+if (joystickMoveHandle && joystickWrap) {
+  joystickMoveHandle.addEventListener("pointerdown", (e) => {
+    e.stopPropagation();
+    const rect = joystickWrap.getBoundingClientRect();
+    joystickState.repositioning = true;
+    joystickState.repoPointerId = e.pointerId;
+    joystickState.repoOffsetX = e.clientX - rect.left;
+    joystickState.repoOffsetY = e.clientY - rect.top;
+    joystickWrap.style.left = `${rect.left}px`;
+    joystickWrap.style.top = `${rect.top}px`;
+    joystickWrap.style.bottom = "auto";
+    joystickWrap.style.right = "auto";
+    try {
+      joystickMoveHandle.setPointerCapture(e.pointerId);
+    } catch (err) {}
+  });
+
+  joystickMoveHandle.addEventListener("pointermove", (e) => {
+    if (!joystickState.repositioning || e.pointerId !== joystickState.repoPointerId) return;
+    e.stopPropagation();
+    const pos = clampJoystickToScreen(
+      e.clientX - joystickState.repoOffsetX,
+      e.clientY - joystickState.repoOffsetY
+    );
+    joystickWrap.style.left = `${pos.left}px`;
+    joystickWrap.style.top = `${pos.top}px`;
+  });
+
+  const endRepo = (e) => {
+    if (!joystickState.repositioning || (e && e.pointerId !== joystickState.repoPointerId)) return;
+    joystickState.repositioning = false;
+    joystickState.repoPointerId = null;
+    try {
+      if (e && e.pointerId != null) joystickMoveHandle.releasePointerCapture(e.pointerId);
+      const rect = joystickWrap.getBoundingClientRect();
+      localStorage.setItem(JOYSTICK_POS_KEY, JSON.stringify({ left: rect.left, top: rect.top }));
+    } catch (err) {}
+    showToast("🕹️ מיקום הג'ויסטיק נשמר!");
+  };
+  joystickMoveHandle.addEventListener("pointerup", endRepo);
+  joystickMoveHandle.addEventListener("pointercancel", endRepo);
+}
+
+window.addEventListener("resize", applySavedJoystickPosition);
+
+canvas.addEventListener("pointercancel", () => {
+  pointerFollow.active = false;
+  pointerFollow.pointerId = null;
 });
 
 function getVisibleBooths() {
@@ -2352,12 +2557,30 @@ function update(dt) {
   if (keys["arrowdown"] || keys["s"] || keys["ד"]) dy += 1;
 
   playerMoving = false;
-  if (dx !== 0 || dy !== 0) {
+  if (joystickState.active && (joystickState.dx !== 0 || joystickState.dy !== 0)) {
+    moveTarget = null;
+    playerMoving = true;
+    tryMovePlayer(joystickState.dx * speed, joystickState.dy * speed);
+    if (Math.abs(joystickState.dx) > 0.1) state.facing = joystickState.dx > 0 ? 1 : -1;
+  } else if (dx !== 0 || dy !== 0) {
     moveTarget = null;
     playerMoving = true;
     const len = Math.hypot(dx, dy);
     tryMovePlayer((dx / len) * speed, (dy / len) * speed);
     if (dx !== 0) state.facing = dx > 0 ? 1 : -1;
+  } else if (pointerFollow.active) {
+    // השחקן הולך רציף אחרי האצבע / עכבר כל עוד מחזיקים ומזיזים!
+    const targetWx = pointerFollow.screenX / view.zoom + camera.x;
+    const targetWy = pointerFollow.screenY / view.zoom + camera.y;
+    const fdx = targetWx - state.x;
+    const fdy = targetWy - state.y;
+    const dist = Math.hypot(fdx, fdy);
+    if (dist > 12) {
+      playerMoving = true;
+      const step = Math.min(speed, dist);
+      tryMovePlayer((fdx / dist) * step, (fdy / dist) * step);
+      if (Math.abs(fdx) > 1.5) state.facing = fdx > 0 ? 1 : -1;
+    }
   } else if (moveTarget) {
     const mdx = moveTarget.x - state.x;
     const mdy = moveTarget.y - state.y;
@@ -3255,6 +3478,21 @@ function loop(ts) {
     drawRobots();
     drawPlayer();
 
+    // טבעת עדינה מתחת לאצבע בזמן שהשחקן עוקב אחריה!
+    if (pointerFollow.active && !modalOpen) {
+      const fx = pointerFollow.screenX / view.zoom + camera.x;
+      const fy = pointerFollow.screenY / view.zoom + camera.y;
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.75)";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(fx, fy, 14 + Math.sin(animTime * 8) * 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(56, 189, 248, 0.25)";
+      ctx.beginPath();
+      ctx.arc(fx, fy, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.restore();
 
     drawMinimap();
@@ -3269,6 +3507,7 @@ function loop(ts) {
 // אתחול המשחק
 spawnStreetPeople(state.zone);
 resizeCanvas();
+applySavedJoystickPosition();
 updateCamera(true);
 updateHUD();
 requestAnimationFrame(loop);
