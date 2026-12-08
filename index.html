@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>גיבור העיר - הבסיס</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top HUD -->
+    <header id="hud">
+      <div class="hud-brand">
+        <span class="hud-logo" id="hud-avatar">🧑</span>
+        <div>
+          <div class="hud-title">גיבור העיר</div>
+          <div class="hud-role" id="hud-role">בן אדם רגיל</div>
+        </div>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill stat-hp" title="חיים">
+          <span class="stat-icon">❤️</span>
+          <div class="stat-bar-wrap">
+            <div class="stat-label">חיים <span id="hud-hp-text">4 / 4</span></div>
+            <div id="hud-hearts" class="hearts-row">❤️❤️❤️❤️</div>
+          </div>
+        </div>
+
+        <div class="stat-pill stat-stamina" title="סיבולת">
+          <span class="stat-icon">⚡</span>
+          <div class="stat-bar-wrap">
+            <div class="stat-label">סיבולת <span id="hud-stamina-text">30 / 30</span></div>
+            <div class="stat-bar"><div class="stat-bar-fill stamina-fill" id="hud-stamina-bar"></div></div>
+          </div>
+        </div>
+
+        <div class="stat-pill stat-coins" title="כסף בשקלים">
+          <span class="stat-icon">💵</span>
+          <span class="stat-value" id="hud-coins">30 ₪</span>
+        </div>
+
+        <div class="stat-pill stat-wins" title="ניצחונות">
+          <span class="stat-icon">🏆</span>
+          <span class="stat-value" id="hud-wins">0</span>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-bag" class="hud-btn" title="ציוד ומהלכים">🎒 ציוד</button>
+        <button id="btn-rumors" class="hud-btn" title="משדרים ושמועות">📡 משדרים</button>
+        <button id="btn-sound" class="hud-btn" title="צלילים">🔊</button>
+        <button id="btn-reset" class="hud-btn danger" title="משחק חדש">🔄</button>
+      </div>
+    </header>
+
+    <!-- Live Broadcasts & Rumors Bar -->
+    <div id="broadcast-bar">
+      <span class="broadcast-tag" id="broadcast-tag">📡 משדר העיר</span>
+      <span id="broadcast-text">ברוך הבא! התחל בשכונה והיכנס לשער השיגור כדי להגיע לעיר הגיבורים.</span>
+    </div>
+
+    <!-- Main Game Stage -->
+    <main id="stage-wrap">
+      <canvas id="game-canvas" width="960" height="580"></canvas>
+
+      <!-- Floating Zone Banner -->
+      <div id="zone-banner">השכונה השקטה</div>
+
+      <!-- Floating Quest / Robot Alert Banner -->
+      <div id="quest-hint">היכנס לשער השיגור הזוהר כדי להגיע לעיר!</div>
+
+      <!-- Robot Outbreak Alert Overlay -->
+      <div id="robot-alert" class="hidden">
+        🚨 התפרצות רובוטים! החנויות נסגרו — התחמק מהם! <span id="robot-timer">14</span> שנ'
+        <button id="btn-emp" class="emp-btn hidden">⚡ הפעל משדר שיבוש!</button>
+      </div>
+
+      <!-- Interaction Prompt -->
+      <button id="interact-btn" class="hidden">✨ לחץ רווח או כאן לכניסה</button>
+
+      <!-- Quick Controls Bar -->
+      <div id="controls-bar">
+        <span class="controls-tip">תזוזה: חצים / WASD או קליק על המפה | כניסה לדוכן: רווח / E או קליק על הדוכן</span>
+      </div>
+    </main>
+
+    <!-- Modal Overlay for Booths, Shops, Competitions & Battles -->
+    <div id="modal-overlay" class="hidden" role="dialog" aria-modal="true">
+      <div id="modal-card">
+        <div id="modal-header">
+          <h2 id="modal-title">כותרת</h2>
+          <button id="modal-close" aria-label="סגור">✕</button>
+        </div>
+        <div id="modal-body"></div>
+      </div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container"></div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="sound.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
