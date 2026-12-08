@@ -43,6 +43,8 @@ let state = loadGame();
 // אלמנטים של ה-DOM
 const canvas = document.getElementById("game-canvas");
 const ctx = canvas.getContext("2d");
+const hudEl = document.getElementById("hud");
+const hudInventory = document.getElementById("hud-inventory");
 const hudAvatar = document.getElementById("hud-avatar");
 const hudRole = document.getElementById("hud-role");
 const hudHpText = document.getElementById("hud-hp-text");
@@ -529,6 +531,29 @@ function updateHUD() {
 
   hudCoins.textContent = `${state.coins} ₪`;
   hudWins.textContent = state.wins;
+
+  // עדכון פס "מה יש לי" בלוח למעלה בצד
+  if (hudInventory) {
+    const weaponObj = getEquippedWeaponObj();
+    const movesCount = getPlayerMoves().length;
+    const chips = [];
+    chips.push(`<span class="inv-chip${weaponObj ? " highlight" : ""}">⚔️ נשק: ${weaponObj ? `${weaponObj.emoji} ${weaponObj.name}` : "ללא"}</span>`);
+    chips.push(`<span class="inv-chip${outfitObj ? " highlight" : ""}">👕 תלבושת: ${outfitObj ? `${outfitObj.emoji} ${outfitObj.name}` : "רגילה"}</span>`);
+    chips.push(`<span class="inv-chip">💥 ${movesCount} ${movesCount === 1 ? "מהלך" : "מהלכים"}</span>`);
+    if (state.ownedWeapons.length > 1) {
+      chips.push(`<span class="inv-chip">🗡️ ${state.ownedWeapons.length} נשקים</span>`);
+    }
+    if (state.secretUpgrades.length > 0) {
+      const secretNames = state.secretUpgrades
+        .map((id) => {
+          const u = SECRET_MECHANIC_UPGRADES.find((x) => x.id === id);
+          return u ? `${u.emoji} ${u.name}` : "";
+        })
+        .filter(Boolean);
+      chips.push(`<span class="inv-chip secret">🔧 ${secretNames.join(" • ")}</span>`);
+    }
+    hudInventory.innerHTML = chips.join("");
+  }
 
   const z = ZONES[state.zone];
   zoneBanner.textContent = z.name;
@@ -1686,6 +1711,12 @@ document.getElementById("btn-bag").onclick = () => {
   SoundFX.click();
   openBagModal();
 };
+if (hudInventory) {
+  hudInventory.onclick = () => {
+    SoundFX.click();
+    openBagModal();
+  };
+}
 document.getElementById("btn-rumors").onclick = () => {
   SoundFX.click();
   openBroadcastsModal();
@@ -1694,11 +1725,71 @@ document.getElementById("btn-sound").onclick = (e) => {
   SoundFX.muted = !SoundFX.muted;
   e.target.textContent = SoundFX.muted ? "🔇" : "🔊";
 };
+const btnFullscreen = document.getElementById("btn-fullscreen");
+if (btnFullscreen) {
+  btnFullscreen.onclick = () => {
+    SoundFX.click();
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  };
+}
+const btnHudToggle = document.getElementById("btn-hud-toggle");
+if (btnHudToggle && hudEl) {
+  btnHudToggle.onclick = () => {
+    SoundFX.click();
+    const collapsed = hudEl.classList.toggle("collapsed");
+    btnHudToggle.textContent = collapsed ? "▼" : "▲";
+    resizeCanvas();
+  };
+}
 document.getElementById("btn-reset").onclick = () => {
   if (confirm("להתחיל משחק חדש לגמרי מההתחלה?")) {
     clearSaveAndRestart();
   }
 };
+
+// ===== התאמת קנבס למסך מלא =====
+const view = {
+  vw: window.innerWidth,
+  vh: window.innerHeight,
+  dpr: window.devicePixelRatio || 1,
+  scale: 1,
+  offsetX: 0,
+  offsetY: 0
+};
+
+function resizeCanvas() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  view.vw = vw;
+  view.vh = vh;
+  view.dpr = dpr;
+
+  canvas.width = Math.max(1, Math.floor(vw * dpr));
+  canvas.height = Math.max(1, Math.floor(vh * dpr));
+
+  // מרווח עליון חכם כדי שכל הדוכנים והשלטים יישארו גלויים מתחת ללוח שבפינה
+  const hudRect = hudEl ? hudEl.getBoundingClientRect() : null;
+  const topSafe = hudRect ? Math.min(138, Math.max(76, hudRect.height + 16)) : 96;
+  const bottomSafe = 30;
+  const sideSafe = 12;
+
+  const availW = Math.max(320, vw - sideSafe * 2);
+  const availH = Math.max(240, vh - topSafe - bottomSafe);
+  view.scale = Math.min(availW / CANVAS_W, availH / CANVAS_H);
+  view.offsetX = (vw - CANVAS_W * view.scale) / 2;
+  view.offsetY = topSafe + (availH - CANVAS_H * view.scale) / 2;
+}
+
+window.addEventListener("resize", resizeCanvas);
+document.addEventListener("fullscreenchange", () => {
+  if (btnFullscreen) btnFullscreen.textContent = document.fullscreenElement ? "🗗" : "⛶";
+  resizeCanvas();
+});
 
 interactBtn.addEventListener("click", () => handleInteraction(nearTarget));
 
@@ -1726,8 +1817,10 @@ window.addEventListener("keyup", (e) => {
 canvas.addEventListener("click", (e) => {
   if (modalOpen) return;
   const rect = canvas.getBoundingClientRect();
-  const cx = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
-  const cy = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+  const sx = e.clientX - rect.left;
+  const sy = e.clientY - rect.top;
+  const cx = (sx - view.offsetX) / view.scale;
+  const cy = (sy - view.offsetY) / view.scale;
 
   // בדיקת לחיצה על דוכן
   const booths = getVisibleBooths();
@@ -1951,19 +2044,25 @@ function drawRoundedRect(x, y, w, h, r) {
 }
 
 function drawBackground() {
-  if (state.zone === "starter") {
-    // שכונה ירוקה ונעימה
-    ctx.fillStyle = "#166534";
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  // מילוי רקע רציף מקצה לקצה של כל המסך בלי שוליים שחורים
+  const minX = -view.offsetX / view.scale;
+  const minY = -view.offsetY / view.scale;
+  const fullW = view.vw / view.scale;
+  const fullH = view.vh / view.scale;
 
-    // שביל אבן לעבר שער השיגור
+  if (state.zone === "starter") {
+    // שכונה ירוקה ונעימה על כל המסך
+    ctx.fillStyle = "#166534";
+    ctx.fillRect(minX, minY, fullW, fullH);
+
+    // שביל אבן רציף מקצה המסך השמאלי ועד שער השיגור
     ctx.fillStyle = "#475569";
-    ctx.fillRect(0, 240, CANVAS_W, 130);
+    ctx.fillRect(minX, 240, fullW, 130);
     ctx.strokeStyle = "#facc15";
     ctx.setLineDash([22, 16]);
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(0, 305);
+    ctx.moveTo(minX, 305);
     ctx.lineTo(740, 305);
     ctx.stroke();
     ctx.setLineDash([]);
@@ -1998,21 +2097,21 @@ function drawBackground() {
   }
 
   const isW2 = state.zone === "world2";
-  // רקע העיר (עולם 1 או עולם 2 העתידני)
+  // רקע העיר על כל המסך (עולם 1 או עולם 2 העתידני)
   ctx.fillStyle = isW2 ? "#0f172a" : "#1e293b";
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillRect(minX, minY, fullW, fullH);
 
-  // רחוב ראשי ומדרכות
+  // רחוב ראשי ומדרכות נמשכים מקצה לקצה
   ctx.fillStyle = isW2 ? "#1e1b4b" : "#334155";
-  ctx.fillRect(34, 196, CANVAS_W - 68, 204);
+  ctx.fillRect(minX, 196, fullW, 204);
 
   // קווי כביש
   ctx.strokeStyle = isW2 ? "#38bdf8" : "#facc15";
   ctx.setLineDash([24, 18]);
   ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.moveTo(55, 298);
-  ctx.lineTo(CANVAS_W - 55, 298);
+  ctx.moveTo(minX, 298);
+  ctx.lineTo(minX + fullW, 298);
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -2054,11 +2153,11 @@ function drawBackground() {
     ctx.fill();
   });
 
-  // הבהוב אדום עדין בזמן התפרצות רובוטים
+  // הבהוב אדום עדין על כל המסך בזמן התפרצות רובוטים
   if (robotOutbreak.active) {
     const pulse = 0.08 + Math.sin(animTime * 9) * 0.06;
     ctx.fillStyle = `rgba(220, 38, 38, ${pulse})`;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.fillRect(minX, minY, fullW, fullH);
   }
 }
 
@@ -2297,8 +2396,10 @@ function drawPlayer() {
 function drawTeleportOverlay() {
   if (teleportEffect <= 0) return;
   const alpha = Math.sin(teleportEffect * Math.PI);
+  const minX = -view.offsetX / view.scale;
+  const minY = -view.offsetY / view.scale;
   ctx.fillStyle = `rgba(56, 189, 248, ${alpha * 0.85})`;
-  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillRect(minX, minY, view.vw / view.scale, view.vh / view.scale);
 
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 32px Segoe UI";
@@ -2313,6 +2414,12 @@ function loop(ts) {
   lastTs = ts;
 
   update(dt);
+
+  ctx.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  ctx.save();
+  ctx.translate(view.offsetX, view.offsetY);
+  ctx.scale(view.scale, view.scale);
+
   drawBackground();
   drawBooths();
   drawStreetPeople();
@@ -2320,10 +2427,13 @@ function loop(ts) {
   drawPlayer();
   drawTeleportOverlay();
 
+  ctx.restore();
+
   requestAnimationFrame(loop);
 }
 
 // אתחול המשחק
 spawnStreetPeople(state.zone);
 updateHUD();
+resizeCanvas();
 requestAnimationFrame(loop);

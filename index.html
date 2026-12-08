@@ -8,67 +8,80 @@
 </head>
 <body>
   <div id="app">
-    <!-- Top HUD -->
-    <header id="hud">
-      <div class="hud-brand">
-        <span class="hud-logo" id="hud-avatar">🧑</span>
-        <div>
-          <div class="hud-title">גיבור העיר</div>
-          <div class="hud-role" id="hud-role">בן אדם רגיל</div>
-        </div>
-      </div>
-
-      <div class="hud-stats">
-        <div class="stat-pill stat-hp" title="חיים">
-          <span class="stat-icon">❤️</span>
-          <div class="stat-bar-wrap">
-            <div class="stat-label">חיים <span id="hud-hp-text">4 / 4</span></div>
-            <div id="hud-hearts" class="hearts-row">❤️❤️❤️❤️</div>
-          </div>
-        </div>
-
-        <div class="stat-pill stat-stamina" title="סיבולת">
-          <span class="stat-icon">⚡</span>
-          <div class="stat-bar-wrap">
-            <div class="stat-label">סיבולת <span id="hud-stamina-text">30 / 30</span></div>
-            <div class="stat-bar"><div class="stat-bar-fill stamina-fill" id="hud-stamina-bar"></div></div>
-          </div>
-        </div>
-
-        <div class="stat-pill stat-coins" title="כסף בשקלים">
-          <span class="stat-icon">💵</span>
-          <span class="stat-value" id="hud-coins">30 ₪</span>
-        </div>
-
-        <div class="stat-pill stat-wins" title="ניצחונות">
-          <span class="stat-icon">🏆</span>
-          <span class="stat-value" id="hud-wins">0</span>
-        </div>
-      </div>
-
-      <div class="hud-actions">
-        <button id="btn-bag" class="hud-btn" title="ציוד ומהלכים">🎒 ציוד</button>
-        <button id="btn-rumors" class="hud-btn" title="משדרים ושמועות">📡 משדרים</button>
-        <button id="btn-sound" class="hud-btn" title="צלילים">🔊</button>
-        <button id="btn-reset" class="hud-btn danger" title="משחק חדש">🔄</button>
-      </div>
-    </header>
-
-    <!-- Live Broadcasts & Rumors Bar -->
-    <div id="broadcast-bar">
-      <span class="broadcast-tag" id="broadcast-tag">📡 משדר העיר</span>
-      <span id="broadcast-text">ברוך הבא! התחל בשכונה והיכנס לשער השיגור כדי להגיע לעיר הגיבורים.</span>
-    </div>
-
-    <!-- Main Game Stage -->
+    <!-- Full-Screen Game Stage -->
     <main id="stage-wrap">
       <canvas id="game-canvas" width="960" height="580"></canvas>
 
-      <!-- Floating Zone Banner -->
-      <div id="zone-banner">השכונה השקטה</div>
+      <!-- Floating Top-Right Corner HUD (Stats + Everything You Own) -->
+      <header id="hud" aria-label="נתוני שחקן וציוד">
+        <div class="hud-top-row">
+          <div class="hud-brand">
+            <span class="hud-logo" id="hud-avatar">🧑</span>
+            <div class="hud-brand-text">
+              <div class="hud-title">גיבור העיר</div>
+              <div class="hud-role" id="hud-role">בן אדם רגיל</div>
+            </div>
+          </div>
 
-      <!-- Floating Quest / Robot Alert Banner -->
-      <div id="quest-hint">היכנס לשער השיגור הזוהר כדי להגיע לעיר!</div>
+          <div class="hud-actions">
+            <button id="btn-bag" class="hud-btn" title="פתיחת תיק ציוד ומהלכים">🎒 ציוד</button>
+            <button id="btn-rumors" class="hud-btn icon-only" title="משדרים ושמועות">📡</button>
+            <button id="btn-sound" class="hud-btn icon-only" title="צלילים">🔊</button>
+            <button id="btn-fullscreen" class="hud-btn icon-only" title="מסך מלא">⛶</button>
+            <button id="btn-reset" class="hud-btn icon-only danger" title="משחק חדש">🔄</button>
+            <button id="btn-hud-toggle" class="hud-btn icon-only" title="מזער/הרחב לוח">▲</button>
+          </div>
+        </div>
+
+        <div class="hud-collapsible">
+          <div class="hud-stats">
+            <div class="stat-pill stat-hp" title="חיים">
+              <span class="stat-icon">❤️</span>
+              <div class="stat-bar-wrap">
+                <div class="stat-label"><span>חיים</span><span id="hud-hp-text">4 / 4</span></div>
+                <div id="hud-hearts" class="hearts-row">❤️❤️❤️❤️</div>
+              </div>
+            </div>
+
+            <div class="stat-pill stat-stamina" title="סיבולת">
+              <span class="stat-icon">⚡</span>
+              <div class="stat-bar-wrap">
+                <div class="stat-label"><span>סיבולת</span><span id="hud-stamina-text">30 / 30</span></div>
+                <div class="stat-bar"><div class="stat-bar-fill stamina-fill" id="hud-stamina-bar"></div></div>
+              </div>
+            </div>
+
+            <div class="stat-pill stat-coins" title="כסף בשקלים">
+              <span class="stat-icon">💵</span>
+              <span class="stat-value" id="hud-coins">35 ₪</span>
+            </div>
+
+            <div class="stat-pill stat-wins" title="ניצחונות">
+              <span class="stat-icon">🏆</span>
+              <span class="stat-value" id="hud-wins">0</span>
+            </div>
+          </div>
+
+          <!-- Live Inventory / What You Have Strip -->
+          <div id="hud-inventory" class="hud-inventory" title="לחץ לפתיחת התיק המלא">
+            <span class="inv-chip">⚔️ נשק: ללא</span>
+            <span class="inv-chip">👕 תלבושת: רגילה</span>
+            <span class="inv-chip">💥 1 מהלך</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Floating Top-Left Zone, Quest & Broadcasts -->
+      <div id="top-left-overlay">
+        <div class="top-left-badges">
+          <div id="zone-banner">השכונה השקטה</div>
+          <div id="quest-hint">היכנס לשער השיגור הזוהר כדי להגיע לעיר!</div>
+        </div>
+        <div id="broadcast-bar">
+          <span class="broadcast-tag" id="broadcast-tag">📡 משדר העיר</span>
+          <span id="broadcast-text">ברוך הבא! התחל בשכונה והיכנס לשער השיגור כדי להגיע לעיר הגיבורים.</span>
+        </div>
+      </div>
 
       <!-- Robot Outbreak Alert Overlay -->
       <div id="robot-alert" class="hidden">
@@ -79,9 +92,9 @@
       <!-- Interaction Prompt -->
       <button id="interact-btn" class="hidden">✨ לחץ רווח או כאן לכניסה</button>
 
-      <!-- Quick Controls Bar -->
+      <!-- Quick Controls Floating Pill -->
       <div id="controls-bar">
-        <span class="controls-tip">תזוזה: חצים / WASD או קליק על המפה | כניסה לדוכן: רווח / E או קליק על הדוכן</span>
+        <span class="controls-tip">תזוזה: חצים / WASD או קליק על המפה • כניסה לדוכן: רווח / E או קליק על הדוכן</span>
       </div>
     </main>
 
