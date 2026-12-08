@@ -36,6 +36,8 @@ function createInitialState() {
     secretDoorNotified: false,
     world2Visited: false,
     highestWorld: 1,
+    worldWins: {},
+    defeatedWorldBosses: {},
     bigCityMigrated: true,
     rumorsLog: [CITY_RUMORS[1].text, CITY_RUMORS[0].text]
   };
@@ -996,6 +998,8 @@ function loadGame() {
       if (parsed) {
         const merged = Object.assign(createInitialState(), parsed);
         if (!merged.moveLevels || typeof merged.moveLevels !== "object") merged.moveLevels = {};
+        if (!merged.worldWins || typeof merged.worldWins !== "object") merged.worldWins = {};
+        if (!merged.defeatedWorldBosses || typeof merged.defeatedWorldBosses !== "object") merged.defeatedWorldBosses = {};
         if (merged.hp <= 0) merged.hp = merged.maxHp;
         // מעבר חלק ממפה קטנה ישנה למפת העיר הגדולה החדשה
         if (!parsed.bigCityMigrated) {
@@ -1080,6 +1084,83 @@ function getSecretCoinMultiplier() {
     if (u && u.bonusCoinPct) mult += u.bonusCoinPct;
   }
   return mult;
+}
+
+// ===== מערכת כוח גיבור, בוס לכל עולם והשלמת עולם לפני מעבר לעולם הבא =====
+function getPlayerPower() {
+  let power = 0;
+  if (state.style) power += 15;
+  power += state.maxHp * 4;
+  power += Math.floor(getEffectiveMaxStamina() / 3);
+  const w = getEquippedWeaponObj();
+  if (w) power += w.bonusDmg * 2;
+  power += state.unlockedMoves.length * 7;
+  if (state.moveLevels) {
+    for (const lvl of Object.values(state.moveLevels)) {
+      power += Math.max(0, (lvl || 1) - 1) * 10;
+    }
+  }
+  power += state.secretUpgrades.length * 14 + getSecretBonusDamage();
+  return Math.round(power);
+}
+
+function getRequiredPowerForWorld(worldN) {
+  return 45 + Math.max(0, worldN - 1) * 35;
+}
+
+function getWorldBoss(worldN) {
+  const scale = 1 + Math.max(0, worldN - 1) * 0.55;
+  const presets = [
+    { name: "אלוף עיר הגיבורים", emoji: "👑", desc: "הבוס של עולם 1 — נצח אותו כדי לפתוח את הדרך לעולם הבא!" },
+    { name: "מפקד עיר העתיד", emoji: "🤖", desc: "הבוס העתידני של עולם 2 — חזק ומשוריין!" },
+    { name: "דרקון הלבה", emoji: "🌋", desc: "שליט עיר הלבה והאש (עולם 3)!" },
+    { name: "מלך הקרח", emoji: "❄️", desc: "שליט ממלכת הקרח והקריסטל (עולם 4)!" },
+    { name: "שומר הג'ונגל", emoji: "🌿", desc: "שליט עיר הג'ונגל והברקת (עולם 5)!" },
+    { name: "מפקד הגלקסיה", emoji: "🌌", desc: "שליט עיר הגלקסיה והכוכבים (עולם 6)!" },
+    { name: "קיסר הזהב", emoji: "👑", desc: "שליט עיר הזהב והמלכים (עולם 7)!" },
+    { name: "אדון הברקים", emoji: "⚡", desc: "שליט עיר הברקים והסופה (עולם 8)!" }
+  ];
+  const p = worldN <= presets.length ? presets[worldN - 1] : presets[2 + ((worldN - 3) % (presets.length - 2))];
+  return {
+    id: `world_boss_${worldN}`,
+    name: worldN > presets.length ? `${p.name} (עולם ${worldN})` : p.name,
+    emoji: p.emoji,
+    desc: p.desc,
+    maxHp: Math.round(85 * scale),
+    reward: Math.round(135 * scale),
+    heartDamage: worldN >= 3 ? 2 : 1,
+    heartHitChance: Math.min(0.82, 0.62 + (worldN - 1) * 0.04),
+    level: `בוס עולם ${worldN}!`,
+    isWorldBoss: true,
+    bossWorld: worldN
+  };
+}
+
+function getWorldCompletionStatus(worldN) {
+  const w = Math.max(1, worldN);
+  const winsNeeded = 3;
+  const winsInWorld = (state.worldWins && state.worldWins[w]) || 0;
+  const power = getPlayerPower();
+  const reqPower = getRequiredPowerForWorld(w);
+  const boss = getWorldBoss(w);
+  const bossDefeated = Boolean(state.defeatedWorldBosses && state.defeatedWorldBosses[w]);
+
+  const winsOk = winsInWorld >= winsNeeded;
+  const powerOk = power >= reqPower;
+  const completed = winsOk && powerOk && bossDefeated;
+
+  return {
+    worldN: w,
+    winsInWorld,
+    winsNeeded,
+    winsOk,
+    power,
+    reqPower,
+    powerOk,
+    boss,
+    bossDefeated,
+    completed
+  };
 }
 
 const MAX_MOVE_LEVEL = 5;
@@ -1179,6 +1260,7 @@ function updateHUD() {
     const weaponObj = getEquippedWeaponObj();
     const movesCount = getPlayerMoves().length;
     const chips = [];
+    chips.push(`<span class="inv-chip highlight">💪 כוח: ${getPlayerPower()}</span>`);
     chips.push(`<span class="inv-chip${weaponObj ? " highlight" : ""}">⚔️ נשק: ${weaponObj ? `${weaponObj.emoji} ${weaponObj.name}` : "ללא"}</span>`);
     chips.push(`<span class="inv-chip${outfitObj ? " highlight" : ""}">👕 תלבושת: ${outfitObj ? `${outfitObj.emoji} ${outfitObj.name}` : "רגילה"}</span>`);
     chips.push(`<span class="inv-chip">💥 ${movesCount} ${movesCount === 1 ? "מהלך" : "מהלכים"}</span>`);
@@ -1208,12 +1290,16 @@ function updateHUD() {
     questHint.textContent = isPlayerProtectedFromRobots()
       ? "🛡️ אתה מוגן אצל המכונאי הסודי! אפשר לחכות או לצאת להילחם ברובוטים!"
       : "🚨 רובוטים בעיר! לחץ על רובוט כדי להילחם בו, או רוץ למכונאי הסודי למחסה!";
-  } else if (!state.style) {
-    questHint.textContent = "לך לדוכן אמנויות הלחימה ובחר סגנון, או עבר דרך שער הכיכר לעולם הבא!";
-  } else if (state.zone === "city" && !state.world2Visited) {
-    questHint.textContent = "🌀 הכיכר באמצע העיר היא שער המעבר לעולם הבא — היכנס אליה כשתרצה!";
   } else {
-    questHint.textContent = "סייר בעיר הגדולה, שדרג פעלולים, היכנס לבניינים או עבר דרך שער הכיכר!";
+    const wNum = getWorldNumber(state.zone);
+    const st = getWorldCompletionStatus(wNum);
+    if (st.completed) {
+      questHint.textContent = `🌟 סיימת את עולם ${wNum}! כנס לכיכר המרכזית כדי לעבור לעולם ${wNum + 1}!`;
+    } else if (!state.style) {
+      questHint.textContent = "לך לדוכן אמנויות הלחימה ובחר סגנון כדי להתחזק ולסיים את העולם!";
+    } else {
+      questHint.textContent = `יעד עולם ${wNum}: 🏆 ${Math.min(st.winsInWorld, st.winsNeeded)}/${st.winsNeeded} ניצחונות • 💪 כוח ${st.power}/${st.reqPower} • 👑 בוס ${st.bossDefeated ? "✅" : "❌"}`;
+    }
   }
 
   // כפתור משדר השיבוש למכונאי סודי בזמן התפרצות
@@ -1521,16 +1607,19 @@ function handleInteraction(target) {
   }
 }
 
-// ===== שער העולמות האינסופיים (בכיכר המרכזית של כל עולם!) =====
+// ===== שער העולמות האינסופיים (נפתח רק אחרי שמסיימים את העולם הנוכחי וחזקים מספיק!) =====
 function openWorldPortalModal() {
   const curr = Math.max(1, getWorldNumber(state.zone));
   const nextW = curr + 1;
-  const maxW = Math.max(state.highestWorld || 1, curr);
+  const st = getWorldCompletionStatus(curr);
+  const alreadyUnlockedNext = (state.highestWorld || 1) >= nextW;
+  const canAdvance = st.completed || alreadyUnlockedNext;
+  const maxUnlocked = Math.max(state.highestWorld || 1, st.completed ? nextW : curr);
   const nextName = getWorldDisplayName(nextW);
 
   const quickButtons = [];
-  const startList = Math.max(1, maxW - 7);
-  for (let w = startList; w <= maxW; w++) {
+  const startList = Math.max(1, maxUnlocked - 7);
+  for (let w = startList; w <= maxUnlocked; w++) {
     const isHere = w === curr;
     quickButtons.push(
       `<button class="action-btn ${isHere ? "green" : ""}" data-jump-world="${w}" ${isHere ? "disabled" : ""}>🌍 עולם ${w}${isHere ? " (כאן)" : ""}</button>`
@@ -1539,14 +1628,58 @@ function openWorldPortalModal() {
 
   openModal("🌀 שער העולמות האינסופיים", `
     <div class="intro-box" style="text-align:center;">
-      <div style="font-size:48px; margin-bottom:6px;">🌀</div>
+      <div style="font-size:46px; margin-bottom:4px;">${canAdvance ? "🌀" : "🔒"}</div>
       <div style="font-size:18px; font-weight:900;">אתה נמצא כרגע ב: ${getWorldDisplayName(curr)}</div>
-      <div style="margin-top:6px;">העולמות הם <strong>אינסופיים</strong> — בכל עולם מחכים עיצוב חדש, פרסים גדולים יותר ו-2 מכונאים סודיים שונים!</div>
+      <div style="margin-top:6px;">
+        ${
+          canAdvance
+            ? `<span style="color:#4ade80; font-weight:900;">✅ סיימת את עולם ${curr} ואתה חזק מספיק! השער לעולם הבא פתוח!</span>`
+            : `כדי לעבור אל <strong>${nextName}</strong>, צריך קודם לסיים את עולם ${curr} ולהתחזק:`
+        }
+      </div>
     </div>
-    <div style="display:flex; flex-direction:column; gap:10px;">
-      <button class="action-btn orange" id="btn-go-next-world" style="font-size:17px; padding:13px;">
-        🚀 עבור לעולם הבא: ${nextName}!
-      </button>
+
+    <div class="card-grid">
+      <div class="game-card ${st.winsOk ? "owned" : ""}">
+        <div class="card-emoji">🏆</div>
+        <div class="card-title">${st.winsOk ? "✅" : "⏳"} ניצחונות בעולם ${curr}</div>
+        <div class="card-desc">נצח ${st.winsNeeded} קרבות בעולם הזה (זירה, רחוב, בניינים או רובוטים).</div>
+        <div class="card-meta"><span class="badge">${Math.min(st.winsInWorld, st.winsNeeded)} / ${st.winsNeeded} ניצחונות</span></div>
+      </div>
+
+      <div class="game-card ${st.powerOk ? "owned" : ""}">
+        <div class="card-emoji">💪</div>
+        <div class="card-title">${st.powerOk ? "✅" : "⏳"} כוח גיבור מספיק</div>
+        <div class="card-desc">שדרג פעלולים, קנה נשקים, אמן חיים/סיבולת או שדרג אצל המכונאים הסודיים!</div>
+        <div class="card-meta"><span class="badge">כוח: ${st.power} / ${st.reqPower}</span></div>
+      </div>
+
+      <div class="game-card ${st.bossDefeated ? "owned" : ""}">
+        <div class="card-emoji">${st.boss.emoji}</div>
+        <div class="card-title">${st.bossDefeated ? "✅" : "👑"} בוס עולם ${curr}: ${st.boss.name}</div>
+        <div class="card-desc">${st.boss.desc}</div>
+        <div class="card-meta">
+          <span class="badge">❤️ חיים: ${st.boss.maxHp}</span>
+          <span class="badge">💵 פרס: ${st.boss.reward} ₪</span>
+        </div>
+        ${
+          st.bossDefeated
+            ? `<button class="action-btn green" disabled>✅ הבוס הובס!</button>`
+            : `<button class="action-btn red" id="btn-fight-world-boss">⚔️ הילחם בבוס של עולם ${curr}!</button>`
+        }
+      </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      ${
+        canAdvance
+          ? `<button class="action-btn orange" id="btn-go-next-world" style="font-size:17px; padding:13px;">
+               🚀 עבור לעולם הבא: ${nextName}!
+             </button>`
+          : `<button class="action-btn" disabled style="font-size:15px; padding:12px;">
+               🔒 השער ל-${nextName} נעול — השלם את 3 המשימות למעלה!
+             </button>`
+      }
       ${
         curr > 1
           ? `<button class="action-btn" id="btn-go-prev-world">⬅️ חזור לעולם ${curr - 1}: ${getWorldDisplayName(curr - 1)}</button>`
@@ -1554,22 +1687,26 @@ function openWorldPortalModal() {
       }
     </div>
     ${
-      maxW > 1
-        ? `<div class="section-heading">🌍 עולמות שביקרת בהם (עד עולם ${maxW})</div>
+      maxUnlocked > 1
+        ? `<div class="section-heading">🌍 עולמות שפתחת (עד עולם ${maxUnlocked})</div>
            <div style="display:flex; flex-wrap:wrap; gap:8px;">${quickButtons.join("")}</div>`
         : ""
     }
   `);
 
   function travelToWorld(targetN) {
+    if (targetN > maxUnlocked) return;
     const zKey = zoneNameForWorld(targetN);
     state.world2Visited = state.world2Visited || targetN >= 2;
     state.highestWorld = Math.max(state.highestWorld || 1, targetN);
     closeModal();
-    beginTeleport(zKey, `🌟 הגעת אל ${getWorldDisplayName(targetN)}! חפש את 2 המכונאים הסודיים של העולם הזה!`);
+    beginTeleport(zKey, `🌟 הגעת אל ${getWorldDisplayName(targetN)}! השלם את האתגרים וחפש את 2 המכונאים הסודיים!`);
   }
 
-  document.getElementById("btn-go-next-world").onclick = () => travelToWorld(nextW);
+  const nextBtn = document.getElementById("btn-go-next-world");
+  if (nextBtn) nextBtn.onclick = () => travelToWorld(nextW);
+  const bossBtn = document.getElementById("btn-fight-world-boss");
+  if (bossBtn) bossBtn.onclick = () => startBattle(st.boss);
   const prevBtn = document.getElementById("btn-go-prev-world");
   if (prevBtn) prevBtn.onclick = () => travelToWorld(curr - 1);
   modalBody.querySelectorAll("[data-jump-world]").forEach((btn) => {
@@ -2419,9 +2556,33 @@ function openTriviaCompetition() {
   renderQuestion();
 }
 
-// ===== 9. זירת הקרבות + מנוע הקרב (כולל חרבות אש/קרח/מים/לבה!) =====
+// ===== 9. זירת הקרבות + בוס העולם + מנוע הקרב =====
 function openArenaMenu() {
-  const cards = OPPONENTS.map(
+  const currW = Math.max(1, getWorldNumber(state.zone));
+  const scale = 1 + Math.max(0, currW - 1) * 0.45;
+  const boss = getWorldBoss(currW);
+  const bossDefeated = Boolean(state.defeatedWorldBosses && state.defeatedWorldBosses[currW]);
+
+  const scaledOpponents = OPPONENTS.map((op) => ({
+    ...op,
+    maxHp: Math.round(op.maxHp * scale),
+    reward: Math.round(op.reward * scale)
+  }));
+
+  const bossCard = `
+    <div class="game-card ${bossDefeated ? "owned" : ""}" style="border-color:#facc15;">
+      <div class="card-emoji">${boss.emoji}</div>
+      <div class="card-title">👑 בוס עולם ${currW}: ${boss.name}</div>
+      <div class="card-desc">${boss.desc}</div>
+      <div class="card-meta">
+        <span class="badge">❤️ יריב: ${boss.maxHp}</span>
+        <span class="badge">💵 פרס: ${boss.reward} ₪</span>
+      </div>
+      <button class="action-btn orange" id="btn-arena-world-boss">⚔️ ${bossDefeated ? "הילחם שוב בבוס!" : "אתגר את בוס העולם!"}</button>
+    </div>
+  `;
+
+  const cards = scaledOpponents.map(
     (op) => `
       <div class="game-card">
         <div class="card-emoji">${op.emoji}</div>
@@ -2437,17 +2598,18 @@ function openArenaMenu() {
     `
   ).join("");
 
-  openModal("🏟️ זירת הקרבות", `
+  openModal(`🏟️ זירת הקרבות — עולם ${currW}`, `
     <div class="intro-box">
-      בחר יריב לקרב! אם תפסיד בקרב — לא תתחיל את המשחק מההתחלה, פשוט תחזור לעיר עם כל הציוד שלך!
-      <br/>החיים שלך: <strong>${state.hp} / ${state.maxHp} ❤️</strong> | סיבולת: <strong>${state.stamina} / ${getEffectiveMaxStamina()} ⚡</strong>
+      נצח 3 קרבות + את <strong>בוס עולם ${currW}</strong> והתחזק כדי לפתוח את שער עולם ${currW + 1}!
+      <br/>החיים שלך: <strong>${state.hp} / ${state.maxHp} ❤️</strong> | סיבולת: <strong>${state.stamina} / ${getEffectiveMaxStamina()} ⚡</strong> | כוח: <strong>${getPlayerPower()} 💪</strong>
     </div>
-    <div class="card-grid">${cards}</div>
+    <div class="card-grid">${bossCard}${cards}</div>
   `);
 
+  document.getElementById("btn-arena-world-boss").onclick = () => startBattle(boss);
   modalBody.querySelectorAll("[data-fight]").forEach((btn) => {
     btn.onclick = () => {
-      const op = OPPONENTS.find((x) => x.id === btn.getAttribute("data-fight"));
+      const op = scaledOpponents.find((x) => x.id === btn.getAttribute("data-fight"));
       if (op) startBattle(op);
     };
   });
@@ -2613,11 +2775,32 @@ function startBattle(opponent) {
         finalReward = Math.round(finalReward * getSecretCoinMultiplier());
         state.coins += finalReward;
         state.wins += 1;
+        const currW = getWorldNumber(state.zone);
+        if (currW >= 1) {
+          if (!state.worldWins) state.worldWins = {};
+          state.worldWins[currW] = (state.worldWins[currW] || 0) + 1;
+        }
+        if (opponent.isWorldBoss && opponent.bossWorld) {
+          if (!state.defeatedWorldBosses) state.defeatedWorldBosses = {};
+          state.defeatedWorldBosses[opponent.bossWorld] = true;
+        }
         state.stamina = getEffectiveMaxStamina();
         if (state.secretUpgrades.includes("nano_healer") && state.hp < state.maxHp) {
           state.hp = Math.min(state.maxHp, state.hp + 1);
         }
         SoundFX.win();
+
+        let unlockedDoorMsg = "";
+        if (currW >= 1) {
+          const stNow = getWorldCompletionStatus(currW);
+          if (stNow.completed && (state.highestWorld || 1) < currW + 1) {
+            state.highestWorld = currW + 1;
+            unlockedDoorMsg = `<div style="margin-top:8px; color:#38bdf8; font-weight:900;">🌟 סיימת את עולם ${currW} ואתה חזק מספיק! שער עולם ${currW + 1} נפתח בכיכר המרכזית!</div>`;
+            setBroadcast("🌟 משדר מיוחד", `כל הכבוד! השלמת את עולם ${currW} ושער ${getWorldDisplayName(currW + 1)} נפתח בכיכר המרכזית!`, false);
+          } else if (opponent.isWorldBoss) {
+            unlockedDoorMsg = `<div style="margin-top:8px; color:#facc15; font-weight:900;">👑 הבסת את בוס עולם ${currW}! בדוק את שער הכיכר המרכזית!</div>`;
+          }
+        }
 
         let robotClearedMsg = "";
         if (opponent.isRobot && robotOutbreak.active) {
@@ -2631,13 +2814,8 @@ function startBattle(opponent) {
           }
         }
 
-        let unlockedDoorMsg = "";
-        if (isSecretDoorUnlocked() && !state.secretDoorNotified) {
-          state.secretDoorNotified = true;
-          unlockedDoorMsg = `<div style="margin-top:8px; color:#38bdf8; font-weight:900;">🚪 התקדמת מספיק! דלת סתרים לעולם הבא נפתחה בצפון העיר!</div>`;
-          setBroadcast("🌟 משדר מיוחד", "דלת סתרים נפתחה בצפון עיר הגיבורים! אפשר לעבור בה לעולם הבא!", false);
-        } else if (!opponent.isRobot) {
-          setBroadcast("🏆 משדר העיר", `ניצחון מרשים! השחקן ניצח את ${opponent.name} וזכה ב-${opponent.reward} ₪!`, false);
+        if (!opponent.isRobot && !unlockedDoorMsg) {
+          setBroadcast("🏆 משדר העיר", `ניצחון מרשים! השחקן ניצח את ${opponent.name} וזכה ב-${finalReward} ₪!`, false);
         }
 
         updateHUD();
