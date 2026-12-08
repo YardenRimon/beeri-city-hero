@@ -30,6 +30,7 @@ function createInitialState() {
     equippedOutfit: null,
     isSecretMechanic: false,
     secretUpgrades: [],
+    carriedCore: null, // { id, name, emoji } כשמחזיקים ליבת כוח ביד בדרך לתחנה!
     hpUpgrades: 0,
     staminaUpgrades: 0,
     survivedOutbreaks: 0,
@@ -357,6 +358,19 @@ const ZONES = {
         canClose: false
       },
       {
+        id: "core_station",
+        x: 1095,
+        y: 88,
+        w: 210,
+        h: 112,
+        emoji: "⚡",
+        signTitle: "⚡ תחנת ליבות הכוח",
+        signSub: "התקן כאן ליבות כוח מהמכונאים!",
+        color: "#06b6d4",
+        isCoreStation: true,
+        canClose: false
+      },
+      {
         id: "secret_door",
         x: 1120,
         y: 720,
@@ -385,6 +399,19 @@ const ZONES = {
       { x: 80, y: 38, w: 375, h: 205 }
     ],
     booths: [
+      {
+        id: "core_station",
+        x: 1095,
+        y: 88,
+        w: 210,
+        h: 112,
+        emoji: "⚡",
+        signTitle: "⚡ תחנת ליבות הכוח",
+        signSub: "התקן כאן ליבות כוח מהמכונאים!",
+        color: "#06b6d4",
+        isCoreStation: true,
+        canClose: false
+      },
       {
         id: "back_to_world1",
         x: 1120,
@@ -746,6 +773,19 @@ function getCurrentZone(zoneName = state.zone) {
     ],
     booths: [
       {
+        id: "core_station",
+        x: 1095,
+        y: 88,
+        w: 210,
+        h: 112,
+        emoji: "⚡",
+        signTitle: `⚡ תחנת ליבות הכוח (עולם ${n})`,
+        signSub: "התקן כאן ליבות כוח מהמכונאים!",
+        color: "#06b6d4",
+        isCoreStation: true,
+        canClose: false
+      },
+      {
         id: "secret_door",
         x: 1120,
         y: 720,
@@ -1076,6 +1116,16 @@ function getSecretBonusDamage() {
   return bonus;
 }
 
+function isPowerCoreUpgrade(u) {
+  if (!u || !u.id) return false;
+  return u.id.includes("core") || u.id === "infinite_cell";
+}
+
+function getCoreStationBooth() {
+  const z = getCurrentZone();
+  return (z && z.booths && z.booths.find((b) => b.id === "core_station")) || null;
+}
+
 function getSecretCoinMultiplier() {
   let mult = 1;
   if (state.secretUpgrades.includes("coin_magnet")) mult += 0.3;
@@ -1261,6 +1311,9 @@ function updateHUD() {
     const movesCount = getPlayerMoves().length;
     const chips = [];
     chips.push(`<span class="inv-chip highlight">💪 כוח: ${getPlayerPower()}</span>`);
+    if (state.carriedCore) {
+      chips.push(`<span class="inv-chip secret">✋ ביד: ${state.carriedCore.emoji} ${state.carriedCore.name} (לך להתקין!)</span>`);
+    }
     chips.push(`<span class="inv-chip${weaponObj ? " highlight" : ""}">⚔️ נשק: ${weaponObj ? `${weaponObj.emoji} ${weaponObj.name}` : "ללא"}</span>`);
     chips.push(`<span class="inv-chip${outfitObj ? " highlight" : ""}">👕 תלבושת: ${outfitObj ? `${outfitObj.emoji} ${outfitObj.name}` : "רגילה"}</span>`);
     chips.push(`<span class="inv-chip">💥 ${movesCount} ${movesCount === 1 ? "מהלך" : "מהלכים"}</span>`);
@@ -1286,6 +1339,8 @@ function updateHUD() {
   // הנחיה חיה למעלה
   if (state.zone === "starter") {
     questHint.textContent = "לך לאורך הרחוב אל שער השיגור הזוהר כדי להגיע לעיר הגיבורים!";
+  } else if (state.carriedCore) {
+    questHint.textContent = `🔋 יש לך ביד את ${state.carriedCore.name}! עקוב אחרי החצים הזוהרים אל ⚡ תחנת ליבות הכוח בצפון העיר!`;
   } else if (robotOutbreak.active) {
     questHint.textContent = isPlayerProtectedFromRobots()
       ? "🛡️ אתה מוגן אצל המכונאי הסודי! אפשר לחכות או לצאת להילחם ברובוטים!"
@@ -1575,6 +1630,9 @@ function handleInteraction(target) {
     case "teleport_to_city":
       beginTeleport("city", "השתגרת לעיר הגיבורים! בחר סגנון לחימה או הירשם לתחרויות!");
       break;
+    case "core_station":
+      openCoreStationModal();
+      break;
     case "secret_door":
     case "back_to_world1":
       openWorldPortalModal();
@@ -1605,6 +1663,93 @@ function handleInteraction(target) {
       openBroadcastsModal();
       break;
   }
+}
+
+// ===== תחנת התקנת ליבות הכוח (לוקחים את הליבה ביד מהמכונאי ומתקינים כאן!) =====
+function openCoreStationModal() {
+  const installedCores = state.secretUpgrades
+    .map((id) => getSecretUpgradeById(id))
+    .filter((u) => u && isPowerCoreUpgrade(u));
+
+  const carried = state.carriedCore ? getSecretUpgradeById(state.carriedCore.id) || state.carriedCore : null;
+
+  const carrySection = carried
+    ? `<div class="intro-box" style="border-color:#22d3ee; background:rgba(6,182,212,0.2); text-align:center;">
+         <div style="font-size:52px; margin-bottom:6px;">${carried.emoji}</div>
+         <div style="font-size:20px; font-weight:900;">הגעת עם ${carried.name} ביד!</div>
+         <div style="margin-top:6px;">${carried.desc || "התקן את ליבת הכוח בתוך התחנה כדי להפעיל את כל הכוח שלה!"}</div>
+         <div style="margin-top:12px;">
+           <button class="action-btn green" id="btn-install-core" style="font-size:17px; padding:12px 22px;">
+             ⚡ התקן את ${carried.name} עכשיו!
+           </button>
+         </div>
+       </div>`
+    : `<div class="intro-box" style="text-align:center;">
+         <div style="font-size:44px; margin-bottom:6px;">⚡</div>
+         <div><strong>תחנת ליבות הכוח</strong> מוכנה להתקנה!</div>
+         <div style="margin-top:6px; color:#cbd5e1;">
+           קנה <strong>ליבת כוח</strong> אצל אחד מהמכונאים הסודיים — הדמות שלך תחזיק אותה ביד, והחצים הזוהרים יובילו אותך ישר לכאן להתקנה!
+         </div>
+       </div>`;
+
+  const installedHtml =
+    installedCores.length > 0
+      ? `<div class="section-heading">🔋 ליבות כוח שכבר התקנת (${installedCores.length})</div>
+         <div class="card-grid">
+           ${installedCores
+             .map(
+               (u) => `
+               <div class="game-card owned">
+                 <div class="card-emoji">${u.emoji}</div>
+                 <div class="card-title">${u.name}</div>
+                 <div class="card-desc">${u.desc}</div>
+                 <button class="action-btn green" disabled>✅ מותקנת ופועלת!</button>
+               </div>
+             `
+             )
+             .join("")}
+         </div>`
+      : "";
+
+  openModal("⚡ תחנת ליבות הכוח", `
+    ${carrySection}
+    ${installedHtml}
+    <button class="action-btn" id="btn-close-core-station">חזרה לעיר</button>
+  `);
+
+  const installBtn = document.getElementById("btn-install-core");
+  if (installBtn && carried) {
+    installBtn.onclick = () => {
+      if (!state.secretUpgrades.includes(carried.id)) {
+        state.secretUpgrades.push(carried.id);
+        if (carried.id === "cyber_core") {
+          state.maxHp += 2;
+          state.hp = state.maxHp;
+          state.maxStamina += 15;
+          state.stamina = getEffectiveMaxStamina();
+        } else if (carried.id === "supernova_core") {
+          state.maxHp += 2;
+          state.hp = state.maxHp;
+        }
+        if (carried.bonusMaxHp) {
+          state.maxHp += carried.bonusMaxHp;
+          state.hp = state.maxHp;
+        }
+        if (carried.bonusMaxStam) {
+          state.maxStamina += carried.bonusMaxStam;
+          state.stamina = getEffectiveMaxStamina();
+        }
+      }
+      state.carriedCore = null;
+      SoundFX.win();
+      setBroadcast("⚡ משדר העיר", `ליבת הכוח ${carried.name} הותקנה בהצלחה בתחנת ליבות הכוח!`, false);
+      showToast(`⚡ ${carried.name} הותקנה ופועלת עכשיו!`);
+      updateHUD();
+      openCoreStationModal();
+    };
+  }
+  const closeBtn = document.getElementById("btn-close-core-station");
+  if (closeBtn) closeBtn.onclick = () => closeModal();
 }
 
 // ===== שער העולמות האינסופיים (נפתח רק אחרי שמסיימים את העולם הנוכחי וחזקים מספיק!) =====
@@ -2217,22 +2362,32 @@ function openSecretMechanicModal(mechanicKey = activeMechanicKey) {
 
   const cards = mechUpgrades.map((u) => {
     const owned = state.secretUpgrades.includes(u.id);
+    const isCarryingThis = state.carriedCore && state.carriedCore.id === u.id;
+    const coreUpgrade = isPowerCoreUpgrade(u);
+    const blockedByCarried = coreUpgrade && state.carriedCore && !isCarryingThis;
     const price = Math.round(u.price * discount);
     const locked = u.mechanicOnly && !state.isSecretMechanic;
-    const canBuy = !locked && state.coins >= price;
+    const canBuy = !locked && !blockedByCarried && state.coins >= price;
+
+    let btnHtml = "";
+    if (owned) {
+      btnHtml = `<button class="action-btn green" disabled>✅ מותקן ופועל</button>`;
+    } else if (isCarryingThis) {
+      btnHtml = `<button class="action-btn orange" disabled>✋ ביד שלך! קח אל ⚡ תחנת ליבות הכוח</button>`;
+    } else if (blockedByCarried) {
+      btnHtml = `<button class="action-btn" disabled>✋ התקן קודם את הליבה שבידך</button>`;
+    } else if (locked) {
+      btnHtml = `<button class="action-btn" disabled>🔒 רק למכונאים סודיים</button>`;
+    } else {
+      btnHtml = `<button class="action-btn purple" data-buy-secret="${u.id}" ${canBuy ? "" : "disabled"}>💵 ${coreUpgrade ? "קח ליבת כוח ליד" : "בקש שדרוג"} (${price} ₪)</button>`;
+    }
 
     return `
-      <div class="game-card ${owned ? "owned" : ""}">
+      <div class="game-card ${owned || isCarryingThis ? "owned" : ""}">
         <div class="card-emoji">${u.emoji}</div>
         <div class="card-title">${u.name}</div>
-        <div class="card-desc">${u.desc}</div>
-        ${
-          owned
-            ? `<button class="action-btn green" disabled>✅ מותקן ופועל</button>`
-            : locked
-            ? `<button class="action-btn" disabled>🔒 רק למכונאים סודיים</button>`
-            : `<button class="action-btn purple" data-buy-secret="${u.id}" ${canBuy ? "" : "disabled"}>💵 בקש שדרוג (${price} ₪)</button>`
-        }
+        <div class="card-desc">${u.desc}${coreUpgrade && !owned ? "<br/><strong style='color:#38bdf8;'>⚡ אחרי הקנייה — קח אותה ביד והתקן בתחנת ליבות הכוח!</strong>" : ""}</div>
+        ${btnHtml}
       </div>
     `;
   }).join("");
@@ -2292,21 +2447,30 @@ function openSecretMechanicModal(mechanicKey = activeMechanicKey) {
       if (!u) return;
       const price = Math.round(u.price * discount);
       if (state.coins < price) return;
+
+      // אם זו ליבת כוח — שמים אותה ביד של השחקן ומסמנים חצים אל תחנת ליבות הכוח!
+      if (isPowerCoreUpgrade(u)) {
+        if (state.carriedCore) {
+          showToast("✋ כבר יש לך ליבת כוח ביד! לך להתקין אותה בתחנה!");
+          return;
+        }
+        state.coins -= price;
+        state.carriedCore = { id: u.id, name: u.name, emoji: u.emoji };
+        SoundFX.coin();
+        setBroadcast("⚡ משימת ליבת כוח", `קיבלת את ${u.name} ביד! עקוב אחרי החצים הזוהרים אל ⚡ תחנת ליבות הכוח כדי להתקין אותה!`, false);
+        showToast(`✋ ${u.emoji} ${u.name} ביד שלך! עקוב אחרי החצים לתחנת ליבות הכוח!`);
+        updateHUD();
+        closeModal();
+        return;
+      }
+
       state.coins -= price;
       state.secretUpgrades.push(u.id);
-      if (u.id === "cyber_core") {
-        state.maxHp += 2;
-        state.hp = state.maxHp;
-        state.maxStamina += 15;
-        state.stamina = getEffectiveMaxStamina();
-      } else if (u.id === "plasma_armor") {
+      if (u.id === "plasma_armor") {
         state.maxHp += 3;
         state.hp = state.maxHp;
         state.maxStamina += 20;
         state.stamina = getEffectiveMaxStamina();
-      } else if (u.id === "supernova_core") {
-        state.maxHp += 2;
-        state.hp = state.maxHp;
       }
       if (u.bonusMaxHp) {
         state.maxHp += u.bonusMaxHp;
@@ -4376,6 +4540,23 @@ function drawPlayer() {
     scale: 1.12
   });
 
+  // ליבת כוח זוהרת ביד של הדמות כשהשחקן סוחב אותה לתחנה!
+  if (state.carriedCore) {
+    const coreX = state.x + state.facing * 22;
+    const coreY = state.y - 2 + Math.sin(animTime * 9) * 2.5;
+    const pulseR = 13 + Math.sin(animTime * 8) * 3;
+    ctx.fillStyle = "rgba(34, 211, 238, 0.35)";
+    ctx.beginPath();
+    ctx.arc(coreX, coreY, pulseR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.font = "20px Segoe UI";
+    ctx.textAlign = "center";
+    ctx.fillText(state.carriedCore.emoji || "🔋", coreX, coreY + 7);
+  }
+
   // תגית "אתה" מעל השחקן
   ctx.fillStyle = "rgba(15,23,42,0.92)";
   drawRoundedRect(state.x - 28, state.y - 52, 56, 18, 7);
@@ -4386,6 +4567,61 @@ function drawPlayer() {
   ctx.fillText("אתה", state.x, state.y - 39);
 
   ctx.globalAlpha = 1;
+}
+
+// חצים זוהרים על המפה שמובילים את השחקן אל תחנת ליבות הכוח כשהליבה בידו!
+function drawCoreGuideArrows() {
+  if (!state.carriedCore) return;
+  const station = getCoreStationBooth();
+  if (!station) return;
+
+  const tx = station.x + station.w / 2;
+  const ty = station.y + station.h / 2;
+  const dx = tx - state.x;
+  const dy = ty - state.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 45) return;
+
+  const ang = Math.atan2(dy, dx);
+  const spacing = 58;
+  const flowOffset = (animTime * 95) % spacing;
+
+  ctx.save();
+  // שורה של חצים זוהרים נעים מהשחקן ישר אל תחנת ליבות הכוח
+  for (let d = 52 + flowOffset; d < Math.min(dist - 40, 620); d += spacing) {
+    const ax = state.x + Math.cos(ang) * d;
+    const ay = state.y + Math.sin(ang) * d;
+    ctx.save();
+    ctx.translate(ax, ay);
+    ctx.rotate(ang);
+    ctx.fillStyle = "#facc15";
+    ctx.strokeStyle = "#0891b2";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(13, 0);
+    ctx.lineTo(-7, -9);
+    ctx.lineTo(-3, 0);
+    ctx.lineTo(-7, 9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // חץ כיוון גדול וברור מסביב לדמות עם תווית "לתחנת ליבות הכוח"
+  const indX = state.x + Math.cos(ang) * 58;
+  const indY = state.y + Math.sin(ang) * 58;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+  drawRoundedRect(indX - 66, indY - 28, 132, 20, 8);
+  ctx.fill();
+  ctx.strokeStyle = "#22d3ee";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = "#fde047";
+  ctx.font = "bold 10.5px Segoe UI";
+  ctx.textAlign = "center";
+  ctx.fillText(`⚡ לתחנת הליבות (${Math.round(dist / 10)} מ')`, indX, indY - 14);
+  ctx.restore();
 }
 
 function drawTeleportOverlay() {
@@ -4454,6 +4690,28 @@ function drawMinimap() {
     Math.min(mm.h, (view.vh / view.zoom) * sy)
   );
 
+  // סימון זוהר לתחנת ליבות הכוח במיני-מפה כשמחזיקים ליבת כוח ביד!
+  if (state.carriedCore) {
+    const stBooth = getCoreStationBooth();
+    if (stBooth) {
+      const bx = mm.x + (stBooth.x + stBooth.w / 2) * sx;
+      const by = mm.y + (stBooth.y + stBooth.h / 2) * sy;
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(mm.x + state.x * sx, mm.y + state.y * sy);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = "#22d3ee";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(bx, by, 6 + Math.sin(animTime * 8) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
   // נקודת השחקן
   ctx.fillStyle = "#facc15";
   ctx.beginPath();
@@ -4487,6 +4745,7 @@ function loop(ts) {
 
     drawBackground();
     drawBooths();
+    drawCoreGuideArrows();
     drawStreetPeople();
     drawRobots();
     drawPlayer();
