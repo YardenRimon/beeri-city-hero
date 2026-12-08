@@ -168,7 +168,6 @@ let mpBroadcastTimer = 0;
 
 // בניינים אמיתיים, רחובות ודוכנים בעיר גדולה עם מצלמה שזזה איתך!
 const CITY_BUILDINGS = [
-  { x: 110, y: 70, w: 320, h: 155, color: "#334155", roof: "#475569", accent: "#38bdf8", name: "מגדל העיר הצפוני", windows: 5 },
   { x: 710, y: 70, w: 330, h: 155, color: "#1e3a5f", roof: "#2b4c7e", accent: "#60a5fa", name: "בניין המשרדים", windows: 5 },
   { x: 1360, y: 70, w: 320, h: 155, color: "#3b2f5e", roof: "#524182", accent: "#c084fc", name: "קניון הגיבורים", windows: 5 },
   { x: 1940, y: 70, w: 330, h: 155, color: "#2d3b4e", roof: "#40526b", accent: "#facc15", name: "מגדל השעון", windows: 5 },
@@ -185,7 +184,6 @@ const CITY_BUILDINGS = [
 ];
 
 const WORLD2_BUILDINGS = [
-  { x: 110, y: 70, w: 320, h: 155, color: "#1e1b4b", roof: "#312e81", accent: "#22d3ee", name: "מגדל הניאון", windows: 5 },
   { x: 710, y: 70, w: 330, h: 155, color: "#172554", roof: "#1e3a8a", accent: "#38bdf8", name: "מעבדת העתיד", windows: 5 },
   { x: 1360, y: 70, w: 320, h: 155, color: "#3b0764", roof: "#581c87", accent: "#e879f9", name: "תחנת החלל", windows: 5 },
   { x: 1940, y: 70, w: 330, h: 155, color: "#0f2942", roof: "#164e63", accent: "#67e8f9", name: "מגדל הלייזר", windows: 5 },
@@ -238,7 +236,10 @@ const ZONES = {
     spawnX: 1200,
     spawnY: 925,
     buildings: CITY_BUILDINGS,
-    shelterZone: { x: 1935, y: 1295, w: 365, h: 250 },
+    shelterZones: [
+      { x: 1935, y: 1295, w: 365, h: 250 },
+      { x: 80, y: 38, w: 375, h: 205 }
+    ],
     booths: [
       {
         id: "dojo",
@@ -326,14 +327,29 @@ const ZONES = {
       },
       {
         id: "secret_mechanic",
+        mechanicKey: "city_mech_1",
         x: 2045,
         y: 1375,
-        w: 155,
+        w: 170,
         h: 105,
         emoji: "🔧",
-        signTitle: "מכונאי סודי 🛡️",
-        signSub: "שדרוגים ומחסה מרובוטים!",
+        signTitle: "מכונאי טורבו והגנה 🛡️",
+        signSub: "טורבו, מגן ומשדר שיבוש",
         color: "#7c3aed",
+        isSecret: true,
+        canClose: false
+      },
+      {
+        id: "secret_mechanic_2",
+        mechanicKey: "city_mech_2",
+        x: 175,
+        y: 95,
+        w: 185,
+        h: 105,
+        emoji: "⚙️",
+        signTitle: "מכונאי קרבות וכסף 🛡️",
+        signSub: "כפפות כוח, מגנט שקלים וקריטיקל",
+        color: "#db2777",
         isSecret: true,
         canClose: false
       },
@@ -361,7 +377,10 @@ const ZONES = {
     spawnX: 1200,
     spawnY: 925,
     buildings: WORLD2_BUILDINGS,
-    shelterZone: { x: 1935, y: 1295, w: 365, h: 250 },
+    shelterZones: [
+      { x: 1935, y: 1295, w: 365, h: 250 },
+      { x: 80, y: 38, w: 375, h: 205 }
+    ],
     booths: [
       {
         id: "back_to_world1",
@@ -439,14 +458,29 @@ const ZONES = {
       },
       {
         id: "secret_mechanic",
+        mechanicKey: "w2_mech_1",
         x: 2045,
         y: 1375,
-        w: 155,
+        w: 175,
         h: 105,
         emoji: "🔧",
-        signTitle: "מכונאי סודי בכיר 🛡️",
-        signSub: "שדרוגים ומחסה מרובוטים!",
+        signTitle: "מכונאי סייבר והגנה 🛡️",
+        signSub: "מגפי סילון, פלזמה והקפאה",
         color: "#7e22ce",
+        isSecret: true,
+        canClose: false
+      },
+      {
+        id: "secret_mechanic_2",
+        mechanicKey: "w2_mech_2",
+        x: 175,
+        y: 95,
+        w: 190,
+        h: 105,
+        emoji: "🛸",
+        signTitle: "מכונאי לייזר וחלל 🛡️",
+        signSub: "לייזר, ננו-ריפוי וסופר-נובה",
+        color: "#0ea5e9",
         isSecret: true,
         canClose: false
       }
@@ -458,11 +492,19 @@ function getCurrentZone() {
   return ZONES[state.zone] || ZONES.city;
 }
 
+function getZoneShelters(z) {
+  if (!z) return [];
+  if (Array.isArray(z.shelterZones)) return z.shelterZones;
+  if (z.shelterZone) return [z.shelterZone];
+  return [];
+}
+
 function isPointInShelter(x, y) {
-  const z = getCurrentZone();
-  if (!z.shelterZone) return false;
-  const s = z.shelterZone;
-  return x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h;
+  const shelters = getZoneShelters(getCurrentZone());
+  for (const s of shelters) {
+    if (x >= s.x && x <= s.x + s.w && y >= s.y && y <= s.y + s.h) return true;
+  }
+  return false;
 }
 
 function isPlayerProtectedFromRobots() {
@@ -622,9 +664,18 @@ function getEquippedWeaponObj() {
 function getPlayerMoveSpeed() {
   let speed = 5.0;
   if (state.secretUpgrades.includes("turbo_boots")) speed += 1.8;
+  if (state.secretUpgrades.includes("jet_boots")) speed += 2.2;
   const w = getEquippedWeaponObj();
   if (w && w.bonusSpeed) speed += w.bonusSpeed;
   return speed;
+}
+
+function getSecretBonusDamage() {
+  let bonus = 0;
+  if (state.secretUpgrades.includes("power_gloves")) bonus += 8;
+  if (state.secretUpgrades.includes("laser_amp")) bonus += 14;
+  if (state.secretUpgrades.includes("supernova_core")) bonus += 20;
+  return bonus;
 }
 
 const MAX_MOVE_LEVEL = 5;
@@ -926,15 +977,25 @@ if (btnShelterRun) {
   btnShelterRun.addEventListener("click", () => {
     if (modalOpen) return;
     const z = getCurrentZone();
-    const mech = z.booths.find((b) => b.id === "secret_mechanic");
-    if (!mech) return;
+    const mechs = z.booths.filter((b) => b.isSecret);
+    if (mechs.length === 0) return;
+    // רץ אל המכונאי הסודי הקרוב ביותר!
+    let mech = mechs[0];
+    let bestD = Infinity;
+    for (const m of mechs) {
+      const d = Math.hypot(state.x - (m.x + m.w / 2), state.y - (m.y + m.h / 2));
+      if (d < bestD) {
+        bestD = d;
+        mech = m;
+      }
+    }
     SoundFX.click();
     moveTarget = {
       x: mech.x + mech.w / 2,
       y: mech.y + mech.h / 2,
       autoOpen: { isNpc: false, booth: mech }
     };
-    showToast("🛡️ רץ אל המכונאי הסודי — שם אתה מוגן!");
+    showToast(`🛡️ רץ אל ${mech.signTitle} — שם אתה מוגן!`);
   });
 }
 
@@ -1047,7 +1108,8 @@ function handleInteraction(target) {
       openArenaMenu();
       break;
     case "secret_mechanic":
-      openSecretMechanicModal();
+    case "secret_mechanic_2":
+      openSecretMechanicModal(booth.mechanicKey || "city_mech_1");
       break;
     case "broadcast_board":
       openBroadcastsModal();
@@ -1529,11 +1591,16 @@ function openTrainingModal() {
   };
 }
 
-// ===== 5. מכונאי סודי (שדרוגים סודיים + מחסה מוגן מהרובוטים!) =====
-function openSecretMechanicModal() {
+// ===== 5. מכונאי סודי (2 מכונאים שונים בכל עולם + מחסה מוגן מהרובוטים!) =====
+let activeMechanicKey = "city_mech_1";
+
+function openSecretMechanicModal(mechanicKey = activeMechanicKey) {
+  activeMechanicKey = mechanicKey || (state.zone === "world2" ? "w2_mech_1" : "city_mech_1");
   inSecretMechanicModal = true;
   const becomeCost = 100;
   const discount = state.isSecretMechanic ? 0.8 : 1;
+  const profile = MECHANIC_PROFILES[activeMechanicKey] || MECHANIC_PROFILES.city_mech_1;
+  const mechUpgrades = SECRET_UPGRADES.filter((u) => u.mechanicKey === activeMechanicKey);
 
   const shelterBanner = robotOutbreak.active
     ? `<div class="intro-box" style="border-color:#22c55e; background:rgba(22,163,74,0.22);">
@@ -1545,7 +1612,7 @@ function openSecretMechanicModal() {
        </div>`
     : "";
 
-  const cards = SECRET_UPGRADES.map((u) => {
+  const cards = mechUpgrades.map((u) => {
     const owned = state.secretUpgrades.includes(u.id);
     const price = Math.round(u.price * discount);
     const locked = u.mechanicOnly && !state.isSecretMechanic;
@@ -1568,10 +1635,9 @@ function openSecretMechanicModal() {
   }).join("");
 
   const mechanicBanner = state.isSecretMechanic
-    ? `<div class="intro-box secret">🔧 <strong>אתה כבר מכונאי סודי!</strong> יש לך 20% הנחה על כל השדרוגים וגישה למשדר השיבוש נגד רובוטים!</div>`
+    ? `<div class="intro-box secret">🔧 <strong>אתה מכונאי סודי!</strong> ${profile.intro}<br/>יש לך 20% הנחה וגישה לכל השדרוגים הנדירים!</div>`
     : `<div class="intro-box secret">
-        🔧 <strong>ששש... מצאת את המכונאי הסודי!</strong> יש ממש מעט כמונו בעיר.
-        אפשר לבקש ממני שדרוגים מיוחדים בכסף — וגם <strong>להפוך בעצמך למכונאי סודי</strong>!
+        🔧 <strong>ששש... מצאת אותי!</strong> ${profile.intro}
         <div style="margin-top:10px;">
           <button class="action-btn purple" id="btn-become-mech" ${state.coins >= becomeCost ? "" : "disabled"}>
             🔧 הפוך למכונאי סודי (${becomeCost} ₪)
@@ -1579,7 +1645,7 @@ function openSecretMechanicModal() {
         </div>
       </div>`;
 
-  openModal("🔧 המכונאי הסודי", `
+  openModal(profile.title, `
     ${shelterBanner}
     ${mechanicBanner}
     <div style="font-size:14px; font-weight:700;">כסף זמין: ${state.coins} ₪</div>
@@ -1590,7 +1656,7 @@ function openSecretMechanicModal() {
   if (waitRobotsBtn) {
     waitRobotsBtn.onclick = () => {
       endRobotOutbreak("shelter");
-      openSecretMechanicModal();
+      openSecretMechanicModal(activeMechanicKey);
     };
   }
   const exitFightBtn = document.getElementById("btn-exit-fight-robots");
@@ -1613,7 +1679,7 @@ function openSecretMechanicModal() {
       setBroadcast("💬 שמועה מסתורית", "שמועה רצה בעיר: שחקן חדש הצטרף למסדר המכונאים הסודיים!", false);
       showToast("🔧 הפכת למכונאי סודי!");
       updateHUD();
-      openSecretMechanicModal();
+      openSecretMechanicModal(activeMechanicKey);
     };
   }
 
@@ -1630,11 +1696,19 @@ function openSecretMechanicModal() {
         state.hp = state.maxHp;
         state.maxStamina += 15;
         state.stamina = getEffectiveMaxStamina();
+      } else if (u.id === "plasma_armor") {
+        state.maxHp += 3;
+        state.hp = state.maxHp;
+        state.maxStamina += 20;
+        state.stamina = getEffectiveMaxStamina();
+      } else if (u.id === "supernova_core") {
+        state.maxHp += 2;
+        state.hp = state.maxHp;
       }
       SoundFX.coin();
       showToast(`${u.emoji} קיבלת שדרוג סודי: ${u.name}!`);
       updateHUD();
-      openSecretMechanicModal();
+      openSecretMechanicModal(activeMechanicKey);
     };
   });
 }
@@ -1922,7 +1996,8 @@ function startBattle(opponent) {
   function renderBattle(pAnim = "", eAnim = "") {
     const moves = getPlayerMoves();
     const maxStam = getEffectiveMaxStamina();
-    const wBonus = weapon ? weapon.bonusDmg : 0;
+    const wBonus = (weapon ? weapon.bonusDmg : 0) + getSecretBonusDamage();
+    const restGain = state.secretUpgrades.includes("adrenaline_pack") ? 26 : 16;
 
     const movesHtml = moves
       .map((m) => {
@@ -1963,7 +2038,7 @@ function startBattle(opponent) {
           ${movesHtml}
           <button class="move-btn rest-btn" id="battle-rest" ${busy ? "disabled" : ""}>
             <span class="move-name">💨 נשימה ומנוחה</span>
-            <span class="move-stats">⚡ מחזיר +16 סיבולת</span>
+            <span class="move-stats">⚡ מחזיר +${restGain} סיבולת</span>
           </button>
         </div>
       </div>
@@ -1985,21 +2060,36 @@ function startBattle(opponent) {
     const maxStam = getEffectiveMaxStamina();
 
     if (!move) {
-      state.stamina = Math.min(maxStam, state.stamina + 16);
+      const restAmount = state.secretUpgrades.includes("adrenaline_pack") ? 26 : 16;
+      state.stamina = Math.min(maxStam, state.stamina + restAmount);
       SoundFX.click();
-      logText = "לקחת נשימה עמוקה והחזרת +16 סיבולת! ⚡";
+      logText = `לקחת נשימה עמוקה והחזרת +${restAmount} סיבולת! ⚡`;
       renderBattle("attack", "");
     } else {
       state.stamina = Math.max(0, state.stamina - move.staminaCost);
-      let dmg = move.damage + (weapon ? weapon.bonusDmg : 0);
+      let dmg = move.damage + (weapon ? weapon.bonusDmg : 0) + getSecretBonusDamage();
       let extraMsg = "";
+
+      if (state.secretUpgrades.includes("infinite_cell")) {
+        state.stamina = Math.min(maxStam, state.stamina + 6);
+        extraMsg += " 🌟 +6 סיבולת!";
+      }
 
       if (move.effect === "crit" && Math.random() < 0.42) {
         dmg = Math.round(dmg * 1.45);
         extraMsg += " מכה קריטית! 🔥";
         SoundFX.crit();
+      } else if (state.secretUpgrades.includes("crit_chip") && Math.random() < 0.25) {
+        dmg = Math.round(dmg * 1.5);
+        extraMsg += " 💎 מכה קריטית משבב!";
+        SoundFX.crit();
       } else {
         SoundFX.hit();
+      }
+
+      if (state.secretUpgrades.includes("freeze_emitter") && Math.random() < 0.25) {
+        enemyStunned = true;
+        extraMsg += " ❄️ מקרן הקפאה!";
       }
 
       if (move.effect === "dodge") {
@@ -2042,9 +2132,19 @@ function startBattle(opponent) {
     if (enemyHp <= 0) {
       setTimeout(() => {
         if (myBattleToken !== activeBattleToken || !modalOpen) return;
-        state.coins += opponent.reward;
+        let finalReward = opponent.reward;
+        if (opponent.isRobot && state.secretUpgrades.includes("robot_bounty")) {
+          finalReward *= 2;
+        }
+        if (state.secretUpgrades.includes("coin_magnet")) {
+          finalReward = Math.round(finalReward * 1.3);
+        }
+        state.coins += finalReward;
         state.wins += 1;
         state.stamina = getEffectiveMaxStamina();
+        if (state.secretUpgrades.includes("nano_healer") && state.hp < state.maxHp) {
+          state.hp = Math.min(state.maxHp, state.hp + 1);
+        }
         SoundFX.win();
 
         let robotClearedMsg = "";
@@ -2073,7 +2173,7 @@ function startBattle(opponent) {
           <div class="battle-stage" style="text-align:center;">
             <div style="font-size:62px;">🏆</div>
             <h3 style="margin:0; font-size:26px;">ניצחת את ${opponent.name}!</h3>
-            <div style="font-size:22px; color:#facc15; font-weight:900;">קיבלת ${opponent.reward} ₪!</div>
+            <div style="font-size:22px; color:#facc15; font-weight:900;">קיבלת ${finalReward} ₪!</div>
             ${robotClearedMsg}
             ${unlockedDoorMsg}
             <button class="action-btn green" id="battle-back">חזרה לעיר</button>
@@ -3224,9 +3324,8 @@ function drawBackground() {
   ctx.arc(1200, 800, 74 - plazaPulse * 0.5, 0, Math.PI * 2);
   ctx.stroke();
 
-  // סמטת המכונאי הסודי + שדה הגנה זוהר נגד רובוטים!
-  if (z.shelterZone) {
-    const s = z.shelterZone;
+  // סמטאות המכונאים הסודיים + שדות הגנה זוהרים נגד רובוטים!
+  for (const s of getZoneShelters(z)) {
     ctx.fillStyle = robotOutbreak.active ? "rgba(22, 163, 74, 0.22)" : "rgba(3, 7, 18, 0.58)";
     drawRoundedRect(s.x, s.y, s.w, s.h, 20);
     ctx.fill();
@@ -3240,7 +3339,7 @@ function drawBackground() {
     ctx.font = "bold 14px Segoe UI";
     ctx.textAlign = "center";
     ctx.fillText(
-      robotOutbreak.active ? "🛡️ אזור מוגן מהרובוטים!" : "🛡️ מחסה המכונאי הסודי",
+      robotOutbreak.active ? "🛡️ אזור מוגן מהרובוטים!" : "🛡️ מחסה מכונאי סודי",
       s.x + s.w / 2,
       s.y + 24
     );
@@ -3670,9 +3769,8 @@ function drawMinimap() {
     ctx.fillRect(mm.x + b.x * sx, mm.y + b.y * sy, Math.max(3, b.w * sx), Math.max(3, b.h * sy));
   }
 
-  // מחסה המכונאי הסודי
-  if (z.shelterZone) {
-    const sh = z.shelterZone;
+  // מחסות המכונאים הסודיים במיני-מפה
+  for (const sh of getZoneShelters(z)) {
     ctx.fillStyle = robotOutbreak.active ? "rgba(74, 222, 128, 0.45)" : "rgba(168, 85, 247, 0.35)";
     ctx.fillRect(mm.x + sh.x * sx, mm.y + sh.y * sy, sh.w * sx, sh.h * sy);
   }
