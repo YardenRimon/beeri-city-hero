@@ -35,6 +35,7 @@ function createInitialState() {
     survivedOutbreaks: 0,
     secretDoorNotified: false,
     world2Visited: false,
+    highestWorld: 1,
     bigCityMigrated: true,
     rumorsLog: [CITY_RUMORS[1].text, CITY_RUMORS[0].text]
   };
@@ -389,8 +390,8 @@ const ZONES = {
         w: 160,
         h: 160,
         emoji: "🌀",
-        signTitle: "כיכר השער — חזרה לעולם 1",
-        signSub: "חזרה לעיר הגיבורים",
+        signTitle: "כיכר השער — לעולם הבא!",
+        signSub: "מעבר לעולם 3 או לכל עולם",
         color: "#06b6d4",
         isPortal: true,
         isPlazaPortal: true,
@@ -488,8 +489,391 @@ const ZONES = {
   }
 };
 
-function getCurrentZone() {
-  return ZONES[state.zone] || ZONES.city;
+// ===== מחולל עולמות אינסופיים (עולם 1, 2, 3, 4, 5 ... עד אינסוף!) =====
+const INFINITE_WORLD_THEMES = [
+  {
+    name: "עיר הלבה והאש",
+    emoji: "🌋",
+    ground: "#2a0a0a",
+    block: "#3b1313",
+    road: "#451a03",
+    curb: "#f97316",
+    line: "#facc15",
+    park: "#7c2d12",
+    accent: "#fb923c",
+    roof: "#7c2d12",
+    bldColor: "#451a03",
+    bldNames: ["מגדל הלבה", "קניון האש", "מבצר הדרקון", "קפה הגחלים", "זירת הגעש", "מוזיאון הלבה", "מגדל הפלדה", "בניין הגיצים", "מרפאת האש", "בנק האודם"]
+  },
+  {
+    name: "ממלכת הקרח והקריסטל",
+    emoji: "❄️",
+    ground: "#082f49",
+    block: "#0c4a6e",
+    road: "#164e63",
+    curb: "#67e8f9",
+    line: "#e0f2fe",
+    park: "#155e75",
+    accent: "#38bdf8",
+    roof: "#0e7490",
+    bldColor: "#164e63",
+    bldNames: ["ארמון הקרח", "מגדל הקריסטל", "קניון השלג", "בית קפה קפוא", "היכל הכפור", "מוזיאון הקרחון", "מגדל הצפון", "בניין הקרח", "מרפאת השלג", "כספת היהלום"]
+  },
+  {
+    name: "עיר הג'ונגל והברקת",
+    emoji: "🌿",
+    ground: "#052e16",
+    block: "#064e3b",
+    road: "#1e293b",
+    curb: "#34d399",
+    line: "#a7f3d0",
+    park: "#166534",
+    accent: "#4ade80",
+    roof: "#047857",
+    bldColor: "#065f46",
+    bldNames: ["מגדל הברקת", "קניון הטבע", "בית העץ הענק", "שוק הפירות", "מרכז הטיגריס", "מוזיאון הג'ונגל", "מגדל הצמרת", "מגורי היער", "מרפאת העלים", "בנק הברקת"]
+  },
+  {
+    name: "עיר הגלקסיה והכוכבים",
+    emoji: "🌌",
+    ground: "#1e0b36",
+    block: "#2e1065",
+    road: "#1e1b4b",
+    curb: "#e879f9",
+    line: "#fde047",
+    park: "#3b0764",
+    accent: "#f0abfc",
+    roof: "#581c87",
+    bldColor: "#3b0764",
+    bldNames: ["מצפה הכוכבים", "קניון הירח", "מגדל הגלקסיה", "קפה האסטרונאוט", "תחנת השיגור", "מוזיאון החלל", "מגדל השביט", "מגורי החלל", "מרפאת האור", "בנק הכוכבים"]
+  },
+  {
+    name: "עיר הזהב והמלכים",
+    emoji: "👑",
+    ground: "#29200b",
+    block: "#423315",
+    road: "#3f3117",
+    curb: "#facc15",
+    line: "#fef08a",
+    park: "#713f12",
+    accent: "#fde047",
+    roof: "#a16207",
+    bldColor: "#713f12",
+    bldNames: ["ארמון המלך", "קניון הזהב", "מגדל הכתר", "קפה המלכות", "היכל האבירים", "מוזיאון האוצר", "מגדל השמש", "מגורי הארמון", "מרפאת המלכים", "הבנק המלכותי"]
+  },
+  {
+    name: "עיר הברקים והסופה",
+    emoji: "⚡",
+    ground: "#0f172a",
+    block: "#1e293b",
+    road: "#172554",
+    curb: "#60a5fa",
+    line: "#facc15",
+    park: "#1e3a8a",
+    accent: "#93c5fd",
+    roof: "#1d4ed8",
+    bldColor: "#1e3a8a",
+    bldNames: ["מגדל הברק", "קניון החשמל", "תחנת הסופה", "קפה הטורבו", "מרכז האנרגיה", "מוזיאון הברקים", "מגדל המתח", "מגורי הסופה", "מרפאת הברק", "כספת הפלזמה"]
+  }
+];
+
+const DYNAMIC_ZONES = {};
+const DYNAMIC_MECHANIC_UPGRADES = {};
+
+function getWorldNumber(zoneName = state.zone) {
+  if (!zoneName || zoneName === "starter") return 0;
+  if (zoneName === "city") return 1;
+  if (zoneName === "world2") return 2;
+  if (zoneName.startsWith("world")) {
+    const n = parseInt(zoneName.slice(5), 10);
+    return Number.isFinite(n) && n >= 2 ? n : 1;
+  }
+  return 1;
+}
+
+function zoneNameForWorld(n) {
+  if (n <= 1) return "city";
+  return "world" + n;
+}
+
+function getWorldDisplayName(n) {
+  if (n <= 1) return "עיר הגיבורים (עולם 1)";
+  if (n === 2) return "עיר העתיד (עולם 2)";
+  const theme = INFINITE_WORLD_THEMES[(n - 3) % INFINITE_WORLD_THEMES.length];
+  return `${theme.emoji} ${theme.name} (עולם ${n})`;
+}
+
+function getDynamicMechanicData(mechanicKey) {
+  if (DYNAMIC_MECHANIC_UPGRADES[mechanicKey]) return DYNAMIC_MECHANIC_UPGRADES[mechanicKey];
+  const m = /^w(\d+)_mech_(1|2)$/.exec(mechanicKey);
+  if (!m) return null;
+  const worldN = parseInt(m[1], 10);
+  const slot = m[2];
+  const theme = INFINITE_WORLD_THEMES[(worldN - 3) % INFINITE_WORLD_THEMES.length];
+  const basePrice = 120 + worldN * 35;
+
+  if (slot === "1") {
+    const data = {
+      profile: {
+        title: `🔧 מכונאי ${theme.name} — הגנה ומהירות (עולם ${worldN})`,
+        intro: `ברוך הבא לעולם ${worldN}! אצלי יש שדרוגי הגנה, חיים ומהירות מיוחדים לעולם ${worldN} — ובפינה הצפון-מערבית מחכה המכונאי השני!`
+      },
+      upgrades: [
+        {
+          id: `w${worldN}_hp_core`,
+          mechanicKey,
+          name: `שריון ${theme.emoji} עולם ${worldN}`,
+          emoji: "🛡️",
+          price: basePrice,
+          bonusMaxHp: 2,
+          bonusMaxStam: 15,
+          desc: `מוסיף מיד +2 חיים מקסימליים ו-+15 סיבולת מקסימלית!`
+        },
+        {
+          id: `w${worldN}_speed_mod`,
+          mechanicKey,
+          name: `מנוע טורבו עולם ${worldN}`,
+          emoji: "🚀",
+          price: basePrice + 30,
+          bonusSpeed: 0.45,
+          desc: `מגביר עוד יותר את מהירות התנועה שלך בכל העולמות!`
+        },
+        {
+          id: `w${worldN}_mega_heart`,
+          mechanicKey,
+          name: `לב ענק עולם ${worldN}`,
+          emoji: "❤️‍🔥",
+          price: basePrice + 65,
+          mechanicOnly: true,
+          bonusMaxHp: 3,
+          desc: `בלעדי למכונאים סודיים! מוסיף +3 חיים מקסימליים מיד!`
+        }
+      ]
+    };
+    DYNAMIC_MECHANIC_UPGRADES[mechanicKey] = data;
+    return data;
+  } else {
+    const dmgBoost = 6 + worldN * 3;
+    const superBoost = 12 + worldN * 4;
+    const data = {
+      profile: {
+        title: `⚙️ מכונאי ${theme.name} — כוח ועוצמה (עולם ${worldN})`,
+        intro: `מצאת את המכונאי השני של עולם ${worldN}! אצלי תמצא שדרוגי כוח ונזק אדירים שיחזקו אותך לכל העולמות הבאים!`
+      },
+      upgrades: [
+        {
+          id: `w${worldN}_dmg_mod`,
+          mechanicKey,
+          name: `מגבר כוח ${theme.emoji} עולם ${worldN}`,
+          emoji: "💥",
+          price: basePrice + 15,
+          bonusDmg: dmgBoost,
+          desc: `מוסיף +${dmgBoost} נזק קבוע לכל הפעלולים והמהלכים שלך!`
+        },
+        {
+          id: `w${worldN}_coin_mod`,
+          mechanicKey,
+          name: `מאיץ פרסים עולם ${worldN}`,
+          emoji: "💰",
+          price: basePrice + 45,
+          bonusCoinPct: 0.15,
+          desc: `מוסיף עוד +15% כסף בונוס על כל ניצחון בכל עולם!`
+        },
+        {
+          id: `w${worldN}_ultra_core`,
+          mechanicKey,
+          name: `ליבת על ${theme.emoji} עולם ${worldN}`,
+          emoji: "🌌",
+          price: basePrice + 90,
+          mechanicOnly: true,
+          bonusDmg: superBoost,
+          bonusMaxStam: 20,
+          desc: `בלעדי למכונאים סודיים! מוסיף +${superBoost} נזק על ו-+20 סיבולת!`
+        }
+      ]
+    };
+    DYNAMIC_MECHANIC_UPGRADES[mechanicKey] = data;
+    return data;
+  }
+}
+
+function getSecretUpgradeById(id) {
+  const staticU = SECRET_UPGRADES.find((u) => u.id === id);
+  if (staticU) return staticU;
+  const m = /^w(\d+)_/.exec(id);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    for (const slot of ["1", "2"]) {
+      const data = getDynamicMechanicData(`w${n}_mech_${slot}`);
+      const found = data && data.upgrades.find((u) => u.id === id);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function getCurrentZone(zoneName = state.zone) {
+  if (ZONES[zoneName]) return ZONES[zoneName];
+  const n = getWorldNumber(zoneName);
+  if (n <= 1) return ZONES.city;
+  if (n === 2) return ZONES.world2;
+  const key = `world${n}`;
+  if (DYNAMIC_ZONES[key]) return DYNAMIC_ZONES[key];
+
+  const theme = INFINITE_WORLD_THEMES[(n - 3) % INFINITE_WORLD_THEMES.length];
+  const buildings = CITY_BUILDINGS.map((b, i) => ({
+    ...b,
+    color: theme.bldColor,
+    roof: theme.roof,
+    accent: theme.accent,
+    name: theme.bldNames[i % theme.bldNames.length]
+  }));
+
+  const z = {
+    name: getWorldDisplayName(n),
+    worldNumber: n,
+    theme,
+    worldW: 2400,
+    worldH: 1600,
+    spawnX: 1200,
+    spawnY: 925,
+    buildings,
+    shelterZones: [
+      { x: 1935, y: 1295, w: 365, h: 250 },
+      { x: 80, y: 38, w: 375, h: 205 }
+    ],
+    booths: [
+      {
+        id: "secret_door",
+        x: 1120,
+        y: 720,
+        w: 160,
+        h: 160,
+        emoji: "🌀",
+        signTitle: `כיכר השער — לעולם ${n + 1}!`,
+        signSub: `מעבר לעולם הבא או לכל עולם`,
+        color: theme.accent,
+        isPortal: true,
+        isPlazaPortal: true,
+        canClose: false
+      },
+      {
+        id: "dojo",
+        x: 820,
+        y: 590,
+        w: 185,
+        h: 105,
+        emoji: "🥋",
+        signTitle: `דוג'ו עולם ${n}`,
+        signSub: "שדרוג פעלולים ומהלכים",
+        color: "#2563eb",
+        canClose: true
+      },
+      {
+        id: "broadcast_board",
+        x: 1320,
+        y: 590,
+        w: 175,
+        h: 105,
+        emoji: "📡",
+        signTitle: "לוח משדרים ושמועות",
+        signSub: "חדשות העולמות ורמזים",
+        color: "#0284c7",
+        canClose: false
+      },
+      {
+        id: "gear_shop",
+        x: 705,
+        y: 425,
+        w: 195,
+        h: 105,
+        emoji: "⚔️",
+        signTitle: "דוכן נשקים ותלבושות",
+        signSub: "חרבות יסודות, גרזן ותלבושות",
+        color: "#9333ea",
+        canClose: true
+      },
+      {
+        id: "training",
+        x: 1525,
+        y: 425,
+        w: 185,
+        h: 105,
+        emoji: "💪",
+        signTitle: `מרכז שדרוג (עולם ${n})`,
+        signSub: "שדרוג חיים, סיבולת וריפוי",
+        color: "#16a34a",
+        canClose: true
+      },
+      {
+        id: "dance_comp",
+        x: 705,
+        y: 940,
+        w: 190,
+        h: 105,
+        emoji: "💃",
+        signTitle: `במת ריקוד עולם ${n}`,
+        signSub: "מקום ראשון: 100 ₪!",
+        color: "#db2777",
+        canClose: true
+      },
+      {
+        id: "trivia_comp",
+        x: 925,
+        y: 1050,
+        w: 180,
+        h: 105,
+        emoji: "🧠",
+        signTitle: `תחרות חוכמה עולם ${n}`,
+        signSub: "חידון פרסים ודירוג",
+        color: "#0891b2",
+        canClose: true
+      },
+      {
+        id: "arena",
+        x: 1430,
+        y: 970,
+        w: 225,
+        h: 108,
+        emoji: "👑",
+        signTitle: `זירת האלופים (עולם ${n})`,
+        signSub: "קרבות חזקים ופרסי ענק!",
+        color: "#dc2626",
+        canClose: true
+      },
+      {
+        id: "secret_mechanic",
+        mechanicKey: `w${n}_mech_1`,
+        x: 2045,
+        y: 1375,
+        w: 185,
+        h: 105,
+        emoji: "🔧",
+        signTitle: `מכונאי הגנה (עולם ${n}) 🛡️`,
+        signSub: `שריון, טורבו ולב עולם ${n}`,
+        color: "#7c3aed",
+        isSecret: true,
+        canClose: false
+      },
+      {
+        id: "secret_mechanic_2",
+        mechanicKey: `w${n}_mech_2`,
+        x: 175,
+        y: 95,
+        w: 185,
+        h: 105,
+        emoji: "⚙️",
+        signTitle: `מכונאי כוח (עולם ${n}) 🛡️`,
+        signSub: `כוח על ופרסי עולם ${n}`,
+        color: "#db2777",
+        isSecret: true,
+        canClose: false
+      }
+    ]
+  };
+
+  DYNAMIC_ZONES[key] = z;
+  return z;
 }
 
 function getZoneShelters(z) {
@@ -533,17 +917,19 @@ function spawnStreetPeople(zoneName) {
     return;
   }
 
-  const isW2 = zoneName === "world2";
+  const worldN = getWorldNumber(zoneName);
+  const scaleMult = 1 + Math.max(0, worldN - 1) * 0.45;
+  const isHigher = worldN >= 2;
   // רוב הדמויות ברחוב הן שחקנים מחוברים (ועוד מעט מאוד תושבים שאינם שחקנים!)
-  const templates = isW2
+  const templates = isHigher
     ? [
-        { name: "שחקן: ליאור_77", emoji: "🥷", hp: 110, reward: 105, dmg: 1, color: "#a855f7", fighter: true, isPlayer: true, laneY: 765 },
-        { name: "שחקן: אופק_פרו", emoji: "🥋", hp: 120, reward: 115, dmg: 1, color: "#38bdf8", fighter: true, isPlayer: true, laneY: 835 },
-        { name: "שחקן: שירה_X", emoji: "🤸", hp: 95, reward: 90, dmg: 1, color: "#facc15", fighter: true, isPlayer: true, laneY: 325 },
-        { name: "שחקן: אלון_99", emoji: "🥷", hp: 105, reward: 100, dmg: 1, color: "#22d3ee", fighter: true, isPlayer: true, laneY: 1245 },
-        { name: "שחקן: מאסטר_רום", emoji: "🦾", hp: 140, reward: 145, dmg: 2, color: "#f97316", fighter: true, isPlayer: true, laneY: 800 },
-        { name: "שחקן: נועה_ניאון", emoji: "⚡", hp: 115, reward: 110, dmg: 1, color: "#f472b6", fighter: true, isPlayer: true, laneY: 345 },
-        { name: "תושב עיר (לא שחקן)", emoji: "🙂", hp: 55, reward: 45, dmg: 1, color: "#94a3b8", fighter: true, isPlayer: false, laneY: 1220 }
+        { name: "שחקן: ליאור_77", emoji: "🥷", hp: Math.round(80 * scaleMult), reward: Math.round(75 * scaleMult), dmg: 1, color: "#a855f7", fighter: true, isPlayer: true, laneY: 765 },
+        { name: "שחקן: אופק_פרו", emoji: "🥋", hp: Math.round(88 * scaleMult), reward: Math.round(82 * scaleMult), dmg: 1, color: "#38bdf8", fighter: true, isPlayer: true, laneY: 835 },
+        { name: "שחקן: שירה_X", emoji: "🤸", hp: Math.round(70 * scaleMult), reward: Math.round(66 * scaleMult), dmg: 1, color: "#facc15", fighter: true, isPlayer: true, laneY: 325 },
+        { name: "שחקן: אלון_99", emoji: "🥷", hp: Math.round(76 * scaleMult), reward: Math.round(72 * scaleMult), dmg: 1, color: "#22d3ee", fighter: true, isPlayer: true, laneY: 1245 },
+        { name: "שחקן: מאסטר_רום", emoji: "🦾", hp: Math.round(102 * scaleMult), reward: Math.round(105 * scaleMult), dmg: 2, color: "#f97316", fighter: true, isPlayer: true, laneY: 800 },
+        { name: "שחקן: נועה_ניאון", emoji: "⚡", hp: Math.round(84 * scaleMult), reward: Math.round(80 * scaleMult), dmg: 1, color: "#f472b6", fighter: true, isPlayer: true, laneY: 345 },
+        { name: "תושב עיר (לא שחקן)", emoji: "🙂", hp: Math.round(42 * scaleMult), reward: Math.round(35 * scaleMult), dmg: 1, color: "#94a3b8", fighter: true, isPlayer: false, laneY: 1220 }
       ]
     : [
         { name: "שחקן: אדם_10", emoji: "🥋", hp: 55, reward: 45, dmg: 1, color: "#38bdf8", fighter: true, isPlayer: true, laneY: 755 },
@@ -665,9 +1051,13 @@ function getPlayerMoveSpeed() {
   let speed = 5.0;
   if (state.secretUpgrades.includes("turbo_boots")) speed += 1.8;
   if (state.secretUpgrades.includes("jet_boots")) speed += 2.2;
+  for (const id of state.secretUpgrades) {
+    const u = getSecretUpgradeById(id);
+    if (u && u.bonusSpeed) speed += u.bonusSpeed;
+  }
   const w = getEquippedWeaponObj();
   if (w && w.bonusSpeed) speed += w.bonusSpeed;
-  return speed;
+  return Math.min(11.5, speed);
 }
 
 function getSecretBonusDamage() {
@@ -675,7 +1065,21 @@ function getSecretBonusDamage() {
   if (state.secretUpgrades.includes("power_gloves")) bonus += 8;
   if (state.secretUpgrades.includes("laser_amp")) bonus += 14;
   if (state.secretUpgrades.includes("supernova_core")) bonus += 20;
+  for (const id of state.secretUpgrades) {
+    const u = getSecretUpgradeById(id);
+    if (u && u.bonusDmg) bonus += u.bonusDmg;
+  }
   return bonus;
+}
+
+function getSecretCoinMultiplier() {
+  let mult = 1;
+  if (state.secretUpgrades.includes("coin_magnet")) mult += 0.3;
+  for (const id of state.secretUpgrades) {
+    const u = getSecretUpgradeById(id);
+    if (u && u.bonusCoinPct) mult += u.bonusCoinPct;
+  }
+  return mult;
 }
 
 const MAX_MOVE_LEVEL = 5;
@@ -784,16 +1188,17 @@ function updateHUD() {
     if (state.secretUpgrades.length > 0) {
       const secretNames = state.secretUpgrades
         .map((id) => {
-          const u = SECRET_UPGRADES.find((x) => x.id === id);
+          const u = getSecretUpgradeById(id);
           return u ? `${u.emoji} ${u.name}` : "";
         })
         .filter(Boolean);
-      chips.push(`<span class="inv-chip secret">🔧 ${secretNames.join(" • ")}</span>`);
+      const shown = secretNames.slice(0, 3).join(" • ") + (secretNames.length > 3 ? ` (+${secretNames.length - 3})` : "");
+      chips.push(`<span class="inv-chip secret">🔧 ${shown}</span>`);
     }
     hudInventory.innerHTML = chips.join("");
   }
 
-  const z = ZONES[state.zone];
+  const z = getCurrentZone();
   zoneBanner.textContent = z.name;
 
   // הנחיה חיה למעלה
@@ -868,11 +1273,13 @@ function startRobotOutbreak() {
   robotOutbreak.invulnTimer = 1.6;
   robotOutbreak.robots = [];
 
-  const isW2 = state.zone === "world2";
-  const count = isW2 ? 4 : 3;
-  const names = isW2
-    ? ["רובוט לייזר מתקדם", "רובוט מגן סייבר", "רובוט טורבו", "מפקד הרובוטים"]
-    : ["רובוט סיור", "רובוט ברזל", "רובוט תוקף"];
+  const worldN = getWorldNumber(state.zone);
+  const scaleMult = 1 + Math.max(0, worldN - 1) * 0.4;
+  const count = worldN >= 2 ? 4 : 3;
+  const names =
+    worldN >= 2
+      ? [`רובוט לייזר (עולם ${worldN})`, `רובוט מגן סייבר`, `רובוט טורבו`, `מפקד רובוטים #${worldN}`]
+      : ["רובוט סיור", "רובוט ברזל", "רובוט תוקף"];
 
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + 0.5;
@@ -890,9 +1297,9 @@ function startRobotOutbreak() {
       emoji: "🤖",
       x: rx,
       y: ry,
-      speed: (isW2 ? 2.15 : 1.75) + i * 0.14,
-      maxHp: isW2 ? 95 + i * 15 : 55 + i * 12,
-      reward: isW2 ? 75 + i * 15 : 45 + i * 10,
+      speed: Math.min(3.3, (worldN >= 2 ? 2.1 : 1.75) + i * 0.14),
+      maxHp: Math.round((55 + i * 12) * scaleMult),
+      reward: Math.round((45 + i * 10) * scaleMult),
       heartDamage: 1,
       heartHitChance: 0.45
     });
@@ -1083,11 +1490,8 @@ function handleInteraction(target) {
       beginTeleport("city", "השתגרת לעיר הגיבורים! בחר סגנון לחימה או הירשם לתחרויות!");
       break;
     case "secret_door":
-      state.world2Visited = true;
-      beginTeleport("world2", "🌟 עברת דרך שער הכיכר המרכזית אל העולם הבא — עיר העתיד!");
-      break;
     case "back_to_world1":
-      beginTeleport("city", "חזרת לעיר הגיבורים!");
+      openWorldPortalModal();
       break;
     case "dojo":
       openDojoModal();
@@ -1115,6 +1519,62 @@ function handleInteraction(target) {
       openBroadcastsModal();
       break;
   }
+}
+
+// ===== שער העולמות האינסופיים (בכיכר המרכזית של כל עולם!) =====
+function openWorldPortalModal() {
+  const curr = Math.max(1, getWorldNumber(state.zone));
+  const nextW = curr + 1;
+  const maxW = Math.max(state.highestWorld || 1, curr);
+  const nextName = getWorldDisplayName(nextW);
+
+  const quickButtons = [];
+  const startList = Math.max(1, maxW - 7);
+  for (let w = startList; w <= maxW; w++) {
+    const isHere = w === curr;
+    quickButtons.push(
+      `<button class="action-btn ${isHere ? "green" : ""}" data-jump-world="${w}" ${isHere ? "disabled" : ""}>🌍 עולם ${w}${isHere ? " (כאן)" : ""}</button>`
+    );
+  }
+
+  openModal("🌀 שער העולמות האינסופיים", `
+    <div class="intro-box" style="text-align:center;">
+      <div style="font-size:48px; margin-bottom:6px;">🌀</div>
+      <div style="font-size:18px; font-weight:900;">אתה נמצא כרגע ב: ${getWorldDisplayName(curr)}</div>
+      <div style="margin-top:6px;">העולמות הם <strong>אינסופיים</strong> — בכל עולם מחכים עיצוב חדש, פרסים גדולים יותר ו-2 מכונאים סודיים שונים!</div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <button class="action-btn orange" id="btn-go-next-world" style="font-size:17px; padding:13px;">
+        🚀 עבור לעולם הבא: ${nextName}!
+      </button>
+      ${
+        curr > 1
+          ? `<button class="action-btn" id="btn-go-prev-world">⬅️ חזור לעולם ${curr - 1}: ${getWorldDisplayName(curr - 1)}</button>`
+          : ""
+      }
+    </div>
+    ${
+      maxW > 1
+        ? `<div class="section-heading">🌍 עולמות שביקרת בהם (עד עולם ${maxW})</div>
+           <div style="display:flex; flex-wrap:wrap; gap:8px;">${quickButtons.join("")}</div>`
+        : ""
+    }
+  `);
+
+  function travelToWorld(targetN) {
+    const zKey = zoneNameForWorld(targetN);
+    state.world2Visited = state.world2Visited || targetN >= 2;
+    state.highestWorld = Math.max(state.highestWorld || 1, targetN);
+    closeModal();
+    beginTeleport(zKey, `🌟 הגעת אל ${getWorldDisplayName(targetN)}! חפש את 2 המכונאים הסודיים של העולם הזה!`);
+  }
+
+  document.getElementById("btn-go-next-world").onclick = () => travelToWorld(nextW);
+  const prevBtn = document.getElementById("btn-go-prev-world");
+  if (prevBtn) prevBtn.onclick = () => travelToWorld(curr - 1);
+  modalBody.querySelectorAll("[data-jump-world]").forEach((btn) => {
+    btn.onclick = () => travelToWorld(Number(btn.getAttribute("data-jump-world")));
+  });
 }
 
 // ===== כניסה לבניינים ובתים בעיר (אולי מישהו שרוצה להרביץ, אולי מישהו נחמד, ואולי רובוט!) =====
@@ -1599,8 +2059,14 @@ function openSecretMechanicModal(mechanicKey = activeMechanicKey) {
   inSecretMechanicModal = true;
   const becomeCost = 100;
   const discount = state.isSecretMechanic ? 0.8 : 1;
-  const profile = MECHANIC_PROFILES[activeMechanicKey] || MECHANIC_PROFILES.city_mech_1;
-  const mechUpgrades = SECRET_UPGRADES.filter((u) => u.mechanicKey === activeMechanicKey);
+  const profile =
+    MECHANIC_PROFILES[activeMechanicKey] ||
+    (getDynamicMechanicData(activeMechanicKey) && getDynamicMechanicData(activeMechanicKey).profile) ||
+    MECHANIC_PROFILES.city_mech_1;
+  const dynData = getDynamicMechanicData(activeMechanicKey);
+  const mechUpgrades = dynData
+    ? dynData.upgrades
+    : SECRET_UPGRADES.filter((u) => u.mechanicKey === activeMechanicKey);
 
   const shelterBanner = robotOutbreak.active
     ? `<div class="intro-box" style="border-color:#22c55e; background:rgba(22,163,74,0.22);">
@@ -1685,7 +2151,7 @@ function openSecretMechanicModal(mechanicKey = activeMechanicKey) {
 
   modalBody.querySelectorAll("[data-buy-secret]").forEach((btn) => {
     btn.onclick = () => {
-      const u = SECRET_UPGRADES.find((x) => x.id === btn.getAttribute("data-buy-secret"));
+      const u = getSecretUpgradeById(btn.getAttribute("data-buy-secret"));
       if (!u) return;
       const price = Math.round(u.price * discount);
       if (state.coins < price) return;
@@ -1704,6 +2170,14 @@ function openSecretMechanicModal(mechanicKey = activeMechanicKey) {
       } else if (u.id === "supernova_core") {
         state.maxHp += 2;
         state.hp = state.maxHp;
+      }
+      if (u.bonusMaxHp) {
+        state.maxHp += u.bonusMaxHp;
+        state.hp = state.maxHp;
+      }
+      if (u.bonusMaxStam) {
+        state.maxStamina += u.bonusMaxStam;
+        state.stamina = getEffectiveMaxStamina();
       }
       SoundFX.coin();
       showToast(`${u.emoji} קיבלת שדרוג סודי: ${u.name}!`);
@@ -2136,9 +2610,7 @@ function startBattle(opponent) {
         if (opponent.isRobot && state.secretUpgrades.includes("robot_bounty")) {
           finalReward *= 2;
         }
-        if (state.secretUpgrades.includes("coin_magnet")) {
-          finalReward = Math.round(finalReward * 1.3);
-        }
+        finalReward = Math.round(finalReward * getSecretCoinMultiplier());
         state.coins += finalReward;
         state.wins += 1;
         state.stamina = getEffectiveMaxStamina();
@@ -2840,7 +3312,7 @@ canvas.addEventListener("pointercancel", () => {
 });
 
 function getVisibleBooths() {
-  const z = ZONES[state.zone];
+  const z = getCurrentZone();
   return z.booths.filter((b) => !(b.isSecretDoor && !isSecretDoorUnlocked()));
 }
 
@@ -3237,16 +3709,17 @@ function drawBackground() {
   }
 
   const isW2 = state.zone === "world2";
-  // קרקע ומדרכות עיר אמיתית
-  ctx.fillStyle = isW2 ? "#0b1120" : "#1e293b";
+  const th = z.theme || null;
+  // קרקע ומדרכות עיר אמיתית (תומך בכל העולמות האינסופיים!)
+  ctx.fillStyle = th ? th.ground : isW2 ? "#0b1120" : "#1e293b";
   ctx.fillRect(minX, minY, fullW, fullH);
 
   // בלוקים ומדרכות
-  ctx.fillStyle = isW2 ? "#162038" : "#273549";
+  ctx.fillStyle = th ? th.block : isW2 ? "#162038" : "#273549";
   ctx.fillRect(0, 0, z.worldW, z.worldH);
 
-  // פארקים עירוניים ירוקים סביב הכיכר
-  ctx.fillStyle = isW2 ? "#0f2e3a" : "#14532d";
+  // פארקים עירוניים סביב הכיכר
+  ctx.fillStyle = th ? th.park : isW2 ? "#0f2e3a" : "#14532d";
   drawRoundedRect(695, 420, 415, 130, 18);
   ctx.fill();
   drawRoundedRect(1300, 420, 420, 130, 18);
@@ -3257,8 +3730,8 @@ function drawBackground() {
   ctx.fill();
 
   // שדרות ורחובות ראשיים (אופקיים + אנכיים כמו בעיר אמיתית!)
-  const roadColor = isW2 ? "#1e1b4b" : "#334155";
-  const curbColor = isW2 ? "#38bdf8" : "#64748b";
+  const roadColor = th ? th.road : isW2 ? "#1e1b4b" : "#334155";
+  const curbColor = th ? th.curb : isW2 ? "#38bdf8" : "#64748b";
   const hRoads = [
     { y: 260, h: 130 },
     { y: 720, h: 160 },
@@ -3281,7 +3754,7 @@ function drawBackground() {
   vRoads.forEach((r) => ctx.fillRect(r.x, 0, r.w, z.worldH));
 
   // קווי הפרדה על הכבישים
-  ctx.strokeStyle = isW2 ? "#38bdf8" : "#facc15";
+  ctx.strokeStyle = th ? th.line : isW2 ? "#38bdf8" : "#facc15";
   ctx.setLineDash([28, 22]);
   ctx.lineWidth = 3.5;
   hRoads.forEach((r) => {
